@@ -100,7 +100,9 @@ jobs:
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" "ndk;$NDK_VERSION" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          # The runner also has an older NDK; point both names at r28.
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
           # Slint's build script compiles a small Java helper. cargo-ndk sets
           # the platform to 26 (our minSdk), which is not installed, so point
           # it at the platform 36 android.jar and build tools directly.
