@@ -9,6 +9,8 @@ use crate::Language;
 
 /// Version 1 films are at most this long.
 pub const MAX_FILM_MS: u32 = 60_000;
+/// Seed for new projects.
+pub const DEFAULT_SEED: u64 = 20_261_213;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -19,6 +21,9 @@ pub struct Project {
     pub language: Language,
     pub source: Source,
     pub video: VideoSettings,
+    /// Random seed for the image model and renderer. Same seed, same
+    /// script and same packs give the same film, so bugs can be repeated.
+    pub seed: u64,
     pub progress: Progress,
 }
 
@@ -35,6 +40,7 @@ impl Project {
             language,
             source,
             video: VideoSettings::HD_720,
+            seed: DEFAULT_SEED,
             progress: Progress::default(),
         }
     }

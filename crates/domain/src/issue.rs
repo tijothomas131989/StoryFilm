@@ -47,3 +47,40 @@ pub fn issues_to_text(issues: &[Issue]) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+/// Reads JSON into `T` strictly. On failure the issue names the exact
+/// path, like `scenes[1].title`.
+pub fn parse_json<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, Issue> {
+    let mut de = serde_json::Deserializer::from_str(json);
+    let value = serde_path_to_error::deserialize(&mut de).map_err(|e| {
+        let path = e.path().to_string();
+        Issue::new(
+            if path == "." {
+                "json".to_string()
+            } else {
+                path
+            },
+            e.into_inner().to_string(),
+        )
+    })?;
+    de.end()
+        .map_err(|e| Issue::new("json", format!("extra text after the JSON: {e}")))?;
+    Ok(value)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::SceneList;
+
+    #[test]
+    fn parse_json_names_the_path() {
+        let err = parse_json::<SceneList>(r#"{"scenes":[{"number":1,"title":"a","summary":"b"}]}"#)
+            .unwrap_err();
+        assert_eq!(err.field, "scenes[0]");
+        assert!(err.message.contains("text"), "{err}");
+        let err = parse_json::<SceneList>(r#"{"scenes":[]} more"#).unwrap_err();
+        assert!(err.message.contains("extra text"), "{err}");
+        assert!(parse_json::<SceneList>(r#"{"scenes":[]}"#).is_ok());
+    }
+}

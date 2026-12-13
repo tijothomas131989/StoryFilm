@@ -10,13 +10,13 @@ pub mod scene;
 pub mod shotscript;
 
 pub use bible::{Character, SetDef, StoryBible};
-pub use issue::Issue;
+pub use issue::{Issue, issues_to_text, parse_json};
 pub use language::Language;
-pub use project::{Progress, Project, Source, Step, VideoSettings};
+pub use project::{MAX_FILM_MS, Progress, Project, Source, Step, VideoSettings};
 pub use scene::{Scene, SceneList};
 pub use shotscript::{
-    CameraMove, CastInShot, Framing, Line, Mood, Pose, Shot, ShotCamera, ShotScript,
-    ShotScriptError, StagePosition, TimeOfDay, Weather,
+    CameraMove, CastInShot, Framing, Line, Mood, NARRATOR, Pose, ScriptContext, Shot, ShotCamera,
+    ShotScript, ShotScriptError, StagePosition, TimeOfDay, Weather,
 };
 
 /// True for ids like `village_road` or `ammu2`: lowercase ASCII letters,
