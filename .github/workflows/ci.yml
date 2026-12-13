@@ -1,0 +1,190 @@
+name: CI
+
+# Every push and pull request: format check, clippy, tests (with test
+# outputs you can look at), and a debug APK for arm64 phones.
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  NDK_VERSION: "28.2.13676358"
+
+jobs:
+  rust:
+    name: Format, clippy, tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal -c rustfmt,clippy
+          rustup default stable
+          rustc --version
+
+      - name: System libraries for the host build (fonts for screenshots)
+        run: sudo apt-get update -q && sudo apt-get install -y -q libfontconfig1-dev
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: host-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: host-${{ runner.os }}-
+
+      - name: Format check
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Tests
+        env:
+          STORYFILM_TEST_OUTPUT: ${{ github.workspace }}/test-outputs
+        run: cargo test --workspace --locked
+
+      - name: Upload test outputs (storyboards, screens, shot scripts)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-outputs
+          path: test-outputs
+          if-no-files-found: warn
+          retention-days: 30
+
+  android:
+    name: Debug APK (arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Rust toolchain for Android
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add aarch64-linux-android
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin/cargo-ndk
+            target
+          key: android-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: android-${{ runner.os }}-
+
+      - name: Android SDK parts (NDK r28, platform 36, build tools)
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" "ndk;$NDK_VERSION" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          ls "$ANDROID_HOME/ndk" "$ANDROID_HOME/build-tools"
+
+      - name: Install cargo-ndk
+        run: |
+          if ! cargo ndk --version 2>/dev/null | grep -q "4.1.2"; then
+            cargo install cargo-ndk --version 4.1.2 --locked --force
+          fi
+          cargo ndk --version
+
+      # One debug signing key for every build, so a new APK installs over
+      # the old one without uninstalling. Not a secret: debug builds only.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: storyfilm-debug-keystore-v1
+
+      - name: Debug signing key (made once, then reused)
+        run: |
+          KS="$HOME/.android/debug.keystore"
+          if [ ! -f "$KS" ]; then
+            mkdir -p "$(dirname "$KS")"
+            keytool -genkeypair -keystore "$KS" -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            echo "Made a new debug key."
+          else
+            echo "Reusing the cached debug key."
+          fi
+
+      - name: Build the Rust library (libstoryfilm.so)
+        run: |
+          cargo ndk -t arm64-v8a --platform 26 -o android/app/src/main/jniLibs \
+            build -p storyfilm-app --release --locked
+          ls -la android/app/src/main/jniLibs/arm64-v8a
+
+      - name: Add libc++_shared.so if the library needs it
+        run: |
+          BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          LIB=android/app/src/main/jniLibs/arm64-v8a/libstoryfilm.so
+          "$BIN/llvm-readelf" -d "$LIB" | grep NEEDED
+          if "$BIN/llvm-readelf" -d "$LIB" | grep -q "libc++_shared.so"; then
+            cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" \
+              android/app/src/main/jniLibs/arm64-v8a/
+            echo "Copied libc++_shared.so"
+          fi
+
+      - name: Check 16 KB page alignment of native libraries
+        run: |
+          BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          FAIL=0
+          for SO in android/app/src/main/jniLibs/arm64-v8a/*.so; do
+            for ALIGN in $("$BIN/llvm-readelf" -lW "$SO" | awk '$1=="LOAD" {print $NF}'); do
+              if [ $((ALIGN)) -lt 16384 ]; then
+                echo "::error::$SO has a LOAD segment aligned to $ALIGN (needs 0x4000)"
+                FAIL=1
+              fi
+            done
+            echo "$SO: OK"
+          done
+          exit $FAIL
+
+      - name: Build the debug APK
+        working-directory: android
+        run: gradle --no-daemon assembleDebug
+
+      - name: Check the APK (16 KB zip alignment, no INTERNET permission)
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          "$BT/zipalign" -c -P 16 -v 4 "$APK" | tail -3
+          if "$BT/aapt2" dump permissions "$APK" | grep -q "android.permission.INTERNET"; then
+            echo "::error::The APK asks for INTERNET. StoryFilm must work offline."
+            exit 1
+          fi
+          "$BT/aapt2" dump badging "$APK" | grep -E "^package|sdkVersion|targetSdkVersion|native-code"
+          mkdir -p dist
+          cp "$APK" dist/storyfilm-debug.apk
+          ls -la dist
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: storyfilm-debug-apk
+          path: dist/storyfilm-debug.apk
+          if-no-files-found: error
+          retention-days: 30
