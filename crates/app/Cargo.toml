@@ -1,5 +1,36 @@
 [package]
 name = "storyfilm-app"
+description = "StoryFilm's Slint screen and wiring. Builds libstoryfilm.so for Android."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
+
+[lib]
+name = "storyfilm"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+storyfilm-domain.workspace = true
+storyfilm-application.workspace = true
+storyfilm-adapter-fake.workspace = true
+storyfilm-adapter-fs.workspace = true
+serde_json.workspace = true
+# Slint is used under its Royalty-free licence 2.0, which needs the
+# "Made with Slint" attribution in the app (the AboutSlint panel).
+# On the build server: software renderer (headless screenshots) and
+# femtovg (brings the image decoders the attribution logo needs).
+# On Android, Slint's backend draws with Skia.
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "renderer-software", "software-renderer-systemfonts", "renderer-femtovg"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-android-activity-06"] }
+log = "0.4.35"
+android_logger = "0.15.1"
+
+[build-dependencies]
+slint-build = "1.19.1"
+
+[lints]
+workspace = true
