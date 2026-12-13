@@ -101,11 +101,12 @@ impl Renderer for FakeRenderer {
                 let row = (sy * img.width) as usize;
                 let near = 1.0 - f32::from(req.depth.depth[row]) / 255.0;
                 let shift = (parallax * near) as i64;
-                for x in 0..w as usize {
-                    let sx = (i64::from(self.xmap[x]) + shift).clamp(0, i64::from(img.width) - 1);
+                let out_row =
+                    &mut out[y as usize * w as usize * 3..(y as usize + 1) * w as usize * 3];
+                for (px, &mx) in out_row.as_chunks_mut::<3>().0.iter_mut().zip(&self.xmap) {
+                    let sx = (i64::from(mx) + shift).clamp(0, i64::from(img.width) - 1);
                     let si = (row + sx as usize) * 3;
-                    let di = (y as usize * w as usize + x) * 3;
-                    out[di..di + 3].copy_from_slice(&img.rgb[si..si + 3]);
+                    px.copy_from_slice(&img.rgb[si..si + 3]);
                 }
             }
             if rainy {

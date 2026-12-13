@@ -48,9 +48,11 @@ fn capture(window: &MinimalSoftwareWindow) -> Image {
 fn distinct_colours(img: &Image) -> usize {
     let mut seen: Vec<[u8; 3]> = img
         .rgb
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .step_by(97)
-        .map(|c| [c[0], c[1], c[2]])
+        .copied()
         .collect();
     seen.sort_unstable();
     seen.dedup();

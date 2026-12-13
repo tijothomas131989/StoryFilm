@@ -1,0 +1,7 @@
+# One Rust version for the build server and every developer, so lints and
+# builds match. Update on purpose, not by accident.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+targets = ["aarch64-linux-android"]
+profile = "minimal"

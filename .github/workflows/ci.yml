@@ -28,10 +28,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Rust toolchain
+      - name: Rust toolchain (version from rust-toolchain.toml)
         run: |
-          rustup toolchain install stable --profile minimal -c rustfmt,clippy
-          rustup default stable
+          rustup toolchain install
           rustc --version
 
       - name: System libraries for the host build (fonts for screenshots)
@@ -82,11 +81,10 @@ jobs:
         with:
           gradle-version: "8.13"
 
-      - name: Rust toolchain for Android
+      - name: Rust toolchain for Android (version from rust-toolchain.toml)
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
-          rustup target add aarch64-linux-android
+          rustup toolchain install
+          rustup target list --installed
 
       - uses: actions/cache@v4
         with:
@@ -103,6 +101,11 @@ jobs:
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" "ndk;$NDK_VERSION" "platforms;android-36" "build-tools;36.0.0" > /dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          # Slint's build script compiles a small Java helper. cargo-ndk sets
+          # the platform to 26 (our minSdk), which is not installed, so point
+          # it at the platform 36 android.jar and build tools directly.
+          echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar" >> "$GITHUB_ENV"
+          echo "ANDROID_BUILD_TOOLS_VERSION=36.0.0" >> "$GITHUB_ENV"
           ls "$ANDROID_HOME/ndk" "$ANDROID_HOME/build-tools"
 
       - name: Install cargo-ndk
