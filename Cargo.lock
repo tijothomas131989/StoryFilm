@@ -98,6 +98,12 @@ dependencies = [
 [[package]]
 name = "storyfilm-adapter-fs"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "storyfilm-adapter-fake",
+ "storyfilm-application",
+ "storyfilm-domain",
+]
 
 [[package]]
 name = "storyfilm-app"

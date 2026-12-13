@@ -1,5 +1,19 @@
 [package]
 name = "storyfilm-adapter-fs"
+description = "Project store on the phone's app storage: one folder per project."
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 publish.workspace = true
+
+[dependencies]
+storyfilm-domain.workspace = true
+storyfilm-application.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+storyfilm-adapter-fake.workspace = true
