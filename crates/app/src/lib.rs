@@ -6,6 +6,7 @@ pub mod board;
 pub mod crash;
 pub mod demo;
 pub mod platform;
+pub mod speedtest;
 mod ui;
 
 pub use ui::{run, setup};

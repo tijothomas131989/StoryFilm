@@ -29,8 +29,23 @@ void set_err(char* err, size_t len, const char* fmt, ...) {
     va_end(ap);
 }
 
+// The last error line the engine logged: often the only place the real
+// reason is (for example a missing file).
+std::mutex g_log_mutex;
+std::string g_last_log_error;
+
 void log_cb(enum sd_log_level_t level, const char* text, void*) {
     if (level < SD_LOG_WARN) return;
+    if (level >= SD_LOG_ERROR && text) {
+        std::lock_guard<std::mutex> lock(g_log_mutex);
+        g_last_log_error = text;
+        while (!g_last_log_error.empty() && (g_last_log_error.back() == '\n' || g_last_log_error.back() == ' ')) {
+            g_last_log_error.pop_back();
+        }
+        // Drop the " --- file.cpp:32" source location.
+        const size_t at = g_last_log_error.rfind(" --- ");
+        if (at != std::string::npos) g_last_log_error.erase(at);
+    }
 #ifdef __ANDROID__
     __android_log_write(level >= SD_LOG_ERROR ? ANDROID_LOG_ERROR : ANDROID_LOG_WARN, "sf_image", text);
 #else
@@ -46,7 +61,18 @@ void init_once() {
 
 const char* last_error() {
     const char* e = sd_get_last_error();
-    return (e && e[0]) ? e : "unknown error";
+    if (e && e[0]) return e;
+    static thread_local std::string copy;
+    {
+        std::lock_guard<std::mutex> lock(g_log_mutex);
+        copy = g_last_log_error;
+    }
+    return copy.empty() ? "unknown error" : copy.c_str();
+}
+
+void clear_log_error() {
+    std::lock_guard<std::mutex> lock(g_log_mutex);
+    g_last_log_error.clear();
 }
 
 // Applies "type:key=value" lines to an option object.
@@ -135,6 +161,7 @@ extern "C" sf_image* sf_image_create(const char* options, char* err, size_t err_
         return nullptr;
     }
     sd_ctx_t* ctx = nullptr;
+    clear_log_error();
     const sd_status_t st = sd_ctx_create(opt, &ctx);
     sd_opt_free(opt);
     if (st != SD_STATUS_OK || !ctx) {
@@ -176,6 +203,7 @@ extern "C" int32_t sf_image_generate(sf_image* img, const char* options, uint8_t
     sd_ctx_set_progress_callback(img->ctx, on_progress, &img->bridge, &popt);
 
     sd_result_t* result = nullptr;
+    clear_log_error();
     const sd_status_t st = sd_generate_image(img->ctx, opt, &result);
     sd_opt_free(opt);
     sd_ctx_set_progress_callback(img->ctx, nullptr, nullptr, nullptr);

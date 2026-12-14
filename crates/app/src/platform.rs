@@ -132,6 +132,7 @@ pub trait Platform: Send + Sync {
     fn download_cancel(&self, id: &str);
 }
 
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 fn download_args(file: &ModelFile, dest: &Path) -> Value {
     json!({
         "id": file.id,
@@ -143,6 +144,7 @@ fn download_args(file: &ModelFile, dest: &Path) -> Value {
 }
 
 /// Reads `{"ok": …}` or `{"error": "…"}`.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
 fn answer<T: serde::de::DeserializeOwned>(reply: &str) -> Result<T, String> {
     let v: Value = serde_json::from_str(reply).map_err(|e| format!("bad reply: {e}"))?;
     if let Some(e) = v.get("error").and_then(Value::as_str) {
@@ -164,7 +166,9 @@ pub fn current() -> Box<dyn Platform> {
     }
 }
 
+// JNI needs two unsafe calls (the VM and app pointers from ndk-context).
 #[cfg(target_os = "android")]
+#[allow(unsafe_code)]
 mod android {
     use super::*;
     use jni::objects::{JObject, JString};
