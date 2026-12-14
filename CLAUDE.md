@@ -135,8 +135,31 @@ Owner's phone: Galaxy A54, 8 GB (D27). Depth movement is estimated,
 not built (D28).
 Paint has Draft (default) and Full; test photos are in the debug build
 only (D29). Gallery photos keep faces in view (D30).
-**Stage 3 is paused** (D31). The owner wants ultra-photorealistic films
-through a paid "cloud studio" mode: planned in `docs/CLOUD-STUDIO.md`,
-**not built**. It needs the owner to change the rule that stories and
-pictures never leave the phone; until then that rule stands. GPU and
-depth work wait for the owner's phone results.
+Cloud studio (`docs/CLOUD-STUDIO.md`, D31) is **not approved**: stay
+offline. The rule that stories and pictures never leave the phone stands.
+
+## Build order (owner, 14 Dec 2026)
+
+Work on one stage at a time; at its end send the APK link and a short
+phone test, then wait.
+
+1. **Model manager.** Per model: Download, Use from phone, Save to
+   phone, Load to RAM, Unload, Delete. Models live in a "StoryFilm
+   Models" folder the owner picks (survives uninstall; after a
+   reinstall the owner picks it again). Files are used where they are,
+   never copied twice; both engines must be tested on them. Every file's
+   checksum is checked. Existing downloads are moved, not downloaded
+   again. The update installs over the current app.
+2. **Director rules (no AI model) and the overnight paint queue.**
+   - Tag each picture indoor/outdoor and time of day; the owner can
+     change it. No rain or fog indoors.
+   - Never make pictures very dark or washed out.
+   - Two shots per picture (wide, then closer) with visible camera
+     movement, and transitions that fit the story.
+   - A paint queue of 10 pictures overnight that pauses when hot.
+   - Find out why Full took 233 s per step on the owner's phone, and
+     compare 4 steps with 6.
+   - If Paint is blocked, say why.
+3. **Depth movement** (Depth Anything V2 Small), **narration, sound.**
+4. **A 1 GB story model.**
+5. **One 2-second AnimateDiff test.**
