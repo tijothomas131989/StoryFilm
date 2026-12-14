@@ -1,0 +1,221 @@
+// StoryFilm picture engine. See sf_image.h.
+#include "sf_image.h"
+
+#include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "stable-diffusion.h"
+
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
+
+#ifndef SF_SD_LABEL
+#define SF_SD_LABEL "unknown"
+#endif
+
+namespace {
+
+void set_err(char* err, size_t len, const char* fmt, ...) {
+    if (!err || len == 0) return;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(err, len, fmt, ap);
+    va_end(ap);
+}
+
+void log_cb(enum sd_log_level_t level, const char* text, void*) {
+    if (level < SD_LOG_WARN) return;
+#ifdef __ANDROID__
+    __android_log_write(level >= SD_LOG_ERROR ? ANDROID_LOG_ERROR : ANDROID_LOG_WARN, "sf_image", text);
+#else
+    fputs(text, stderr);
+#endif
+}
+
+std::once_flag g_init;
+
+void init_once() {
+    std::call_once(g_init, [] { sd_set_log_callback(log_cb, nullptr, false); });
+}
+
+const char* last_error() {
+    const char* e = sd_get_last_error();
+    return (e && e[0]) ? e : "unknown error";
+}
+
+// Applies "type:key=value" lines to an option object.
+bool apply_options(sd_opt_t* opt, const char* text, char* err, size_t err_len) {
+    if (!text) return true;
+    std::string all(text);
+    size_t start = 0;
+    while (start <= all.size()) {
+        size_t end = all.find('\n', start);
+        if (end == std::string::npos) end = all.size();
+        std::string line = all.substr(start, end - start);
+        start = end + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty()) continue;
+        const size_t colon = line.find(':');
+        const size_t eq = line.find('=');
+        if (colon != 1 || eq == std::string::npos || eq < 3) {
+            set_err(err, err_len, "bad option line: %s", line.c_str());
+            return false;
+        }
+        const char type = line[0];
+        const std::string key = line.substr(2, eq - 2);
+        const std::string value = line.substr(eq + 1);
+        sd_status_t st;
+        switch (type) {
+            case 's':
+                st = sd_opt_set_string(opt, key.c_str(), value.c_str());
+                break;
+            case 'i':
+                st = sd_opt_set_int(opt, key.c_str(), strtoll(value.c_str(), nullptr, 10));
+                break;
+            case 'f':
+                st = sd_opt_set_float(opt, key.c_str(), strtod(value.c_str(), nullptr));
+                break;
+            case 'b':
+                st = sd_opt_set_bool(opt, key.c_str(), value == "1" || value == "true");
+                break;
+            case 'l': {
+                const size_t bar = value.rfind('|');
+                const std::string path = value.substr(0, bar);
+                sd_lora_t lora{};
+                lora.is_high_noise = false;
+                lora.multiplier = bar == std::string::npos ? 1.0f : strtof(value.c_str() + bar + 1, nullptr);
+                lora.path = path.c_str();
+                st = sd_opt_set_loras(opt, key.c_str(), &lora, 1);
+                break;
+            }
+            default:
+                set_err(err, err_len, "bad option type in: %s", line.c_str());
+                return false;
+        }
+        if (st != SD_STATUS_OK) {
+            set_err(err, err_len, "option %s: %s", key.c_str(), last_error());
+            return false;
+        }
+    }
+    return true;
+}
+
+struct ProgressBridge {
+    sf_image* owner;
+    sf_image_progress_cb cb;
+    void* user;
+};
+
+}  // namespace
+
+struct sf_image {
+    sd_ctx_t* ctx = nullptr;
+    ProgressBridge bridge{};
+};
+
+extern "C" const char* sf_image_version(void) {
+    return "stable-diffusion.cpp " SF_SD_LABEL;
+}
+
+extern "C" sf_image* sf_image_create(const char* options, char* err, size_t err_len) {
+    init_once();
+    sd_ctx_opt_t* opt = sd_ctx_opt_create();
+    if (!opt) {
+        set_err(err, err_len, "out of memory");
+        return nullptr;
+    }
+    if (!apply_options(opt, options, err, err_len)) {
+        sd_opt_free(opt);
+        return nullptr;
+    }
+    sd_ctx_t* ctx = nullptr;
+    const sd_status_t st = sd_ctx_create(opt, &ctx);
+    sd_opt_free(opt);
+    if (st != SD_STATUS_OK || !ctx) {
+        set_err(err, err_len, "could not set up the picture model: %s", last_error());
+        return nullptr;
+    }
+    auto* img = new sf_image();
+    img->ctx = ctx;
+    return img;
+}
+
+static void on_progress(const sd_generation_progress_t* p, void* data) {
+    auto* b = static_cast<ProgressBridge*>(data);
+    if (!b || !b->cb || !p || !p->stage || strcmp(p->stage, "sampling") != 0) return;
+    if (!b->cb((int32_t) p->completed, (int32_t) p->total, b->user)) {
+        sd_cancel_generation(b->owner->ctx, SD_CANCEL_ALL);
+    }
+}
+
+extern "C" int32_t sf_image_generate(sf_image* img, const char* options, uint8_t* rgb, size_t rgb_cap,
+                                     int32_t* width, int32_t* height, sf_image_progress_cb cb, void* user,
+                                     char* err, size_t err_len) {
+    if (!img || !rgb || !width || !height) {
+        set_err(err, err_len, "bad arguments");
+        return -1;
+    }
+    sd_img_gen_opt_t* opt = sd_img_gen_opt_create();
+    if (!opt) {
+        set_err(err, err_len, "out of memory");
+        return -1;
+    }
+    if (!apply_options(opt, options, err, err_len)) {
+        sd_opt_free(opt);
+        return -1;
+    }
+    img->bridge = ProgressBridge{img, cb, user};
+    sd_progress_options_t popt{};
+    popt.console_progress = false;
+    sd_ctx_set_progress_callback(img->ctx, on_progress, &img->bridge, &popt);
+
+    sd_result_t* result = nullptr;
+    const sd_status_t st = sd_generate_image(img->ctx, opt, &result);
+    sd_opt_free(opt);
+    sd_ctx_set_progress_callback(img->ctx, nullptr, nullptr, nullptr);
+    sd_cancel_generation(img->ctx, SD_CANCEL_RESET);
+    if (st == SD_STATUS_CANCELLED) {
+        sd_result_free(result);
+        return 1;
+    }
+    if (st != SD_STATUS_OK || !result || sd_result_get_image_count(result) < 1) {
+        set_err(err, err_len, "%s", last_error());
+        sd_result_free(result);
+        return -1;
+    }
+    const sd_tensor_t* t = sd_result_get_image(result, 0);
+    // Images are U8 [C, W, H]: channels change fastest, then x, then y.
+    if (!t || sd_tensor_type(t) != SD_TENSOR_U8 || sd_tensor_rank(t) != 3) {
+        set_err(err, err_len, "unexpected picture format");
+        sd_result_free(result);
+        return -1;
+    }
+    const int64_t c = sd_tensor_dim(t, 0), w = sd_tensor_dim(t, 1), h = sd_tensor_dim(t, 2);
+    if (c < 3 || w < 1 || h < 1 || (size_t) (w * h * 3) > rgb_cap) {
+        set_err(err, err_len, "picture size %lldx%lld does not fit", (long long) w, (long long) h);
+        sd_result_free(result);
+        return -1;
+    }
+    const auto* src = static_cast<const uint8_t*>(sd_tensor_data(t));
+    for (int64_t i = 0; i < w * h; ++i) {
+        rgb[i * 3 + 0] = src[i * c + 0];
+        rgb[i * 3 + 1] = src[i * c + 1];
+        rgb[i * 3 + 2] = src[i * c + 2];
+    }
+    *width = (int32_t) w;
+    *height = (int32_t) h;
+    sd_result_free(result);
+    return 0;
+}
+
+extern "C" void sf_image_free(sf_image* img) {
+    if (!img) return;
+    if (img->ctx) sd_ctx_free(img->ctx);
+    delete img;
+}

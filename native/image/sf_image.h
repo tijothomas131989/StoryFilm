@@ -1,0 +1,37 @@
+// StoryFilm picture engine: a tiny C API over stable-diffusion.cpp.
+// Built as libsf_image.so with its own copy of ggml; only sf_image_* is exported.
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct sf_image sf_image;
+
+// Called after each sampling step. Return false to cancel.
+typedef bool (*sf_image_progress_cb)(int32_t step, int32_t total, void* user);
+
+// "stable-diffusion.cpp <label>". Static string.
+const char* sf_image_version(void);
+
+// Options are lines of "type:key=value", where type is s (text), i (whole
+// number), f (number), b (0 or 1) or l (LoRA: "path|strength", key "loras").
+// Keys are stable-diffusion.cpp's C API keys (docs/guides/c_api.md).
+//
+// Creates the engine. Model files load on the first generate call.
+sf_image* sf_image_create(const char* options, char* err, size_t err_len);
+
+// Paints one picture into rgb (width*height*3 bytes, rows top to bottom).
+// Returns 0 on success, 1 when cancelled, -1 on error (see err).
+int32_t sf_image_generate(sf_image* img, const char* options, uint8_t* rgb, size_t rgb_cap, int32_t* width,
+                          int32_t* height, sf_image_progress_cb cb, void* user, char* err, size_t err_len);
+
+void sf_image_free(sf_image* img);
+
+#ifdef __cplusplus
+}
+#endif
