@@ -33,6 +33,9 @@ GPL-only or non-commercial.
 | Android Gradle Plugin | 8.13.0 | Apache-2.0 |
 | Gradle | 8.13 | Apache-2.0 |
 | slint-build | 1.19.1 | Slint Royalty-free 2.0 |
+| reactivecircus/android-emulator-runner (GitHub Action) | v2 | Apache-2.0 |
+| Android Emulator and system image (API 35, google_apis, x86_64) | from the SDK | Android SDK terms; used in CI only |
+| actions/checkout, setup-java, cache, upload-artifact; gradle/actions | v4 | MIT |
 
 ## Assets
 

@@ -32,8 +32,13 @@ chip. Almost every phone from the last few years has one.
 
 **Updating:** repeat the steps. The new version installs over the old one.
 If Android says the app "conflicts with an existing package", uninstall
-StoryFilm first. That happens when the test signing key changes, about once
-a week if no build ran.
+StoryFilm once, then install again. That happens only when the signing key
+changes (for example, the first build after the permanent key secret
+`STORYFILM_DEBUG_KEYSTORE` was added).
+
+**If the app stops:** StoryFilm shows a screen called "StoryFilm stopped"
+with the reason. Tap **Copy**, then paste it into a chat or a GitHub issue.
+It works even when the app's main engine cannot load at all.
 
 ## What to try in the app
 
@@ -46,6 +51,12 @@ a week if no build ran.
 3. **Start over** deletes the saved run for that language.
 
 ## See the test results without installing
+
+Each run also opens the app on an Android 15 emulator in the cloud. It
+presses **Run**, waits for the test film, and fails if the app crashes.
+Download the **emulator-output** artifact for the screenshots, the full
+Android log (`logcat.txt`) and any crash report.
+
 
 The same Actions run has a second artifact, **test-outputs**. For each
 language it holds:

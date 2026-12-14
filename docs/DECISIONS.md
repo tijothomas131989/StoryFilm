@@ -52,8 +52,11 @@ confirm it with the owner before that.
 
 ## D8. Debug signing
 
-CI makes one debug key and caches it, so new APKs install over old ones.
-If the cache expires (7 days unused), the next APK needs an uninstall first.
+One permanent debug key lives in the repository secret
+`STORYFILM_DEBUG_KEYSTORE` (base64 of a PKCS12 keystore, alias
+`androiddebugkey`, passwords `android`). CI decodes it and prints its
+SHA-256, so every APK installs over the last one. Without the secret, CI
+falls back to a cached key and warns. The keystore file is never committed.
 
 ## D9. App icon
 
@@ -61,3 +64,22 @@ The owner's StoryFilm image. Its black corners are made transparent
 (`tools/make_icon_cutout.py`). Adaptive icon: the art fills 68 of 108 dp on
 a deep-blue background, so round launchers keep the whole word
 (`tools/make_android_icons.py`).
+
+## D10. Crash screen
+
+A tiny Kotlin `LaunchActivity` starts first. It shows any waiting crash
+report, then loads `libstoryfilm.so` itself, so a failed load becomes a
+readable screen instead of an instant close. `CrashActivity` runs in its own
+process (`:crash`) with a Copy button. Sources of a report: the Rust panic
+hook (`files/crash-report.txt`), the Kotlin uncaught-exception handler, and
+Android's exit info (API 30+) for native crashes that leave no file. All
+local: nothing is sent anywhere.
+
+## D11. Emulator test in CI
+
+Each run builds an x86_64 APK and opens it on an Android 15 (API 35)
+emulator with reactivecircus/android-emulator-runner. A file
+`files/autorun` makes the app press Run. The test fails if the test film is
+not made, logcat shows a crash, a crash report exists or the crash screen
+shows. Logcat and screenshots are uploaded. CI also checks the `.so` for
+symbols no NDK library provides (`ci/check-native-lib.py`).
