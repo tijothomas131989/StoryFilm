@@ -1163,6 +1163,7 @@ mod tests {
             move |u| {
                 if let Update::Live(Some(run)) = &u
                     && let Ok(mut steps) = steps.lock()
+                    && !run.step.is_empty()
                     && steps.last() != Some(&run.step)
                 {
                     steps.push(run.step.clone());
