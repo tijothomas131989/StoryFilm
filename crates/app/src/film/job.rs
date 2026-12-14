@@ -698,11 +698,18 @@ pub fn faces_focus(picture: &Path) -> Option<Focus> {
         .filter_map(|f| {
             let a = f.as_array()?;
             let n = |i: usize| a.get(i).and_then(Value::as_f64).map(|x| x as f32);
-            Some([n(0)?, n(1)?, n(2)?, n(3)?])
+            // Android's detector says how sure it is (0 to 1); older
+            // files had only sure faces and no number.
+            let sure = n(4).unwrap_or(1.0);
+            (sure >= MIN_FACE_CONFIDENCE).then_some([n(0)?, n(1)?, n(2)?, n(3)?])
         })
         .collect();
     Focus::around_faces(&faces)
 }
+
+/// Faces the detector is less sure of are left out (Android's own
+/// threshold is 0.4; a missed face only means the old framing).
+pub const MIN_FACE_CONFIDENCE: f32 = 0.3;
 
 /// `picked-1-0.img` → `picked-1-0.faces.json`.
 pub fn faces_path(picture: &Path) -> PathBuf {
@@ -736,7 +743,7 @@ pub fn test_draft(paths: &Paths, platform: &dyn Platform) -> Result<Draft, Strin
         log::info!(
             "test picture {}: faces file: {}",
             i + 1,
-            found.chars().take(300).collect::<String>()
+            found.chars().take(700).collect::<String>()
         );
     }
     let with_faces = photos.iter().filter(|p| faces_focus(p).is_some()).count();
@@ -839,6 +846,20 @@ mod tests {
         .unwrap();
         let f = faces_focus(&picture).unwrap();
         assert_eq!((f.left, f.top, f.right, f.bottom), (360, 125, 640, 395));
+        // Unsure faces are left out; sure ones count.
+        std::fs::write(
+            faces_path(&picture),
+            r#"{"faces": [[0.1, 0.1, 0.2, 0.2, 0.1], [0.4, 0.2, 0.6, 0.35, 0.31]]}"#,
+        )
+        .unwrap();
+        let f = faces_focus(&picture).unwrap();
+        assert_eq!((f.left, f.top, f.right, f.bottom), (360, 125, 640, 395));
+        std::fs::write(
+            faces_path(&picture),
+            r#"{"faces": [[0.1, 0.1, 0.2, 0.2, 0.29]]}"#,
+        )
+        .unwrap();
+        assert_eq!(faces_focus(&picture), None);
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -173,7 +173,7 @@ object Pictures {
     }
 
     private const val MAX_FACES = 8
-    private const val FACE_SIDE = 640
+    private val FACE_SIDES = intArrayOf(640, 400, 256)
 
     /** `picked-1-0.img` → `picked-1-0.faces.json` (read by Rust: film/job.rs). */
     fun facesFile(picture: File): File = File(picture.path.removeSuffix(".img") + ".faces.json")
@@ -187,51 +187,76 @@ object Pictures {
      * Returns the number of faces, or -1 on an error.
      */
     fun writeFaces(bitmap: Bitmap, picture: File): Int {
-        val faces = JSONArray()
+        var faces = JSONArray()
+        var best = -1f
+        val tried = JSONArray()
         var error: String? = null
-        try {
-            // Small and RGB 565 with an even width, as the detector needs.
-            val scale = minOf(1f, FACE_SIDE.toFloat() / maxOf(bitmap.width, bitmap.height))
-            val w = maxOf(2, (bitmap.width * scale).toInt()) and 1.inv()
-            val h = maxOf(2, (bitmap.height * scale).toInt())
-            val small = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
-            Canvas(small).drawBitmap(bitmap, null, Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
-            val found = arrayOfNulls<FaceDetector.Face>(MAX_FACES)
-            val n = try {
-                FaceDetector(w, h, MAX_FACES).findFaces(small, found)
-            } finally {
-                small.recycle()
+        // The detector finds faces of some sizes better than others: try a
+        // few picture sizes and keep the one with the surest face.
+        for (side in FACE_SIDES) {
+            try {
+                val found = findFaces(bitmap, side)
+                var sure = 0f
+                for (i in 0 until found.length()) sure = maxOf(sure, found.getJSONArray(i).getDouble(4).toFloat())
+                tried.put(JSONObject().put("side", side).put("found", found.length()).put("best", sure.toDouble()))
+                if (found.length() > 0 && sure > best) {
+                    best = sure
+                    faces = found
+                }
+            } catch (t: Throwable) {
+                error = t.message ?: t.javaClass.simpleName
+                tried.put(JSONObject().put("side", side).put("error", error))
             }
-            val mid = PointF()
-            for (i in 0 until n) {
-                val face = found[i] ?: continue
-                if (face.confidence() < FaceDetector.Face.CONFIDENCE_THRESHOLD) continue
-                face.getMidPoint(mid)
-                // From the eyes to the face: about one eye distance to each
-                // side and up to the forehead, nearly two down to the chin.
-                val e = face.eyesDistance()
-                faces.put(
-                    JSONArray()
-                        .put(((mid.x - 1.1f * e) / w).toDouble())
-                        .put(((mid.y - 1.1f * e) / h).toDouble())
-                        .put(((mid.x + 1.1f * e) / w).toDouble())
-                        .put(((mid.y + 1.8f * e) / h).toDouble())
-                        .put(face.confidence().toDouble()),
-                )
-            }
-        } catch (t: Throwable) {
-            error = t.message ?: t.javaClass.simpleName
         }
         try {
             val json = JSONObject()
                 .put("faces", faces)
                 .put("detector", "android.media.FaceDetector")
+                .put("tried", tried)
                 .put("error", error ?: JSONObject.NULL)
             facesFile(picture).writeText(json.toString())
         } catch (_: Throwable) {
             return -1
         }
-        return if (error != null) -1 else faces.length()
+        return faces.length()
+    }
+
+    /**
+     * Every face the detector reports at `side` pixels (longest side), as
+     * [left, top, right, bottom, confidence], 0 to 1 of the picture. Rust
+     * decides which are sure enough (film/job.rs).
+     */
+    private fun findFaces(bitmap: Bitmap, side: Int): JSONArray {
+        // Small and RGB 565 with an even width, as the detector needs.
+        val scale = minOf(1f, side.toFloat() / maxOf(bitmap.width, bitmap.height))
+        val w = maxOf(2, (bitmap.width * scale).toInt()) and 1.inv()
+        val h = maxOf(2, (bitmap.height * scale).toInt())
+        val small = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
+        Canvas(small).drawBitmap(bitmap, null, Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
+        val found = arrayOfNulls<FaceDetector.Face>(MAX_FACES)
+        val n = try {
+            FaceDetector(w, h, MAX_FACES).findFaces(small, found)
+        } finally {
+            small.recycle()
+        }
+        val out = JSONArray()
+        val mid = PointF()
+        for (i in 0 until n) {
+            val face = found[i] ?: continue
+            face.getMidPoint(mid)
+            // From the eyes to the face: about one eye distance to each
+            // side and up to the forehead, nearly two down to the chin.
+            val e = face.eyesDistance()
+            out.put(
+                JSONArray()
+                    .put(((mid.x - 1.1f * e) / w).toDouble())
+                    .put(((mid.y - 1.1f * e) / h).toDouble())
+                    .put(((mid.x + 1.1f * e) / w).toDouble())
+                    .put(((mid.y + 1.8f * e) / h).toDouble())
+                    .put(face.confidence().toDouble()),
+            )
+        }
+        return out
     }
 
     /** "SFIM", width and height (little-endian), then RGB bytes. */
