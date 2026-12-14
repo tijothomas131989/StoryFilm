@@ -19,7 +19,19 @@ cargo ndk -t "$ABI" --platform "$API" -o "$JNI" build -p storyfilm-app --release
 ls -la "$JNI/$ABI"
 echo "::endgroup::"
 
-python3 ci/check-native-lib.py "$JNI/$ABI/libstoryfilm.so" "$ANDROID_NDK_HOME" "$TRIPLE" "$API"
+echo "::group::Engines (llama.cpp, stable-diffusion.cpp) for $ABI"
+ENG="native/build/$ABI-out"
+if [ -f "$ENG/libsf_llm.so" ] && [ -f "$ENG/libsf_image.so" ]; then
+  echo "Engines from cache."
+else
+  ci/build-native.sh "$ABI" "$ENG"
+fi
+cp "$ENG"/libsf_*.so "$JNI/$ABI/"
+echo "::endgroup::"
+
+for so in "$JNI/$ABI"/*.so; do
+  python3 ci/check-native-lib.py "$so" "$ANDROID_NDK_HOME" "$TRIPLE" "$API"
+done
 
 echo "::group::Gradle"
 # Maven Central sometimes answers "429 Too Many Requests". Try 3 times.
@@ -33,10 +45,17 @@ echo "::endgroup::"
 
 APK=android/app/build/outputs/apk/debug/app-debug.apk
 "$BT/zipalign" -c -P 16 -v 4 "$APK" | tail -1
-if "$BT/aapt2" dump permissions "$APK" | grep -q "android.permission.INTERNET"; then
-  echo "::error::The APK asks for INTERNET. StoryFilm must work offline."
-  exit 1
-fi
+# Only these permissions. INTERNET is for downloading models, voices and
+# fonts (ci/check-network-rule.py keeps it to the downloader).
+PERMS=$("$BT/aapt2" dump permissions "$APK" | sed -n "s/^uses-permission: name='\(.*\)'.*/\1/p" | sort)
+echo "Permissions: $(echo $PERMS)"
+ALLOWED="android.permission.INTERNET"
+for p in $PERMS; do
+  if ! grep -qx "$p" <<< "$ALLOWED"; then
+    echo "::error::The APK asks for $p, which StoryFilm does not need."
+    exit 1
+  fi
+done
 "$BT/aapt2" dump badging "$APK" | grep -E "^package|sdkVersion|native-code|launchable-activity"
 "$BT/apksigner" verify --print-certs "$APK" | grep -E "Signer #1 certificate (DN|SHA-256)"
 mkdir -p "$(dirname "$OUT")"

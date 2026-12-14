@@ -7,7 +7,9 @@ Fails if:
   - a LOAD segment is aligned below 16 KB (Android 15+ 16 KB pages), or
   - a symbol the library needs is not exported by any library it links to
     (for example C++ runtime symbols when libc++ was not linked). Such a
-    library builds fine but crashes the app when Android loads it.
+    library builds fine but crashes the app when Android loads it, or
+  - it uses network functions. StoryFilm's native code never touches the
+    network; only the Kotlin downloader may (see ci/check-network-rule.py).
 """
 import os
 import re
@@ -63,5 +65,15 @@ if missing:
     print(f"::error::{len(missing)} symbols are missing ({cxx} look like C++ runtime symbols). "
           "The app would crash when Android loads the library.")
     failed = True
+
+NETWORK = {"socket", "connect", "bind", "listen", "accept", "accept4", "getaddrinfo",
+           "gethostbyname", "gethostbyname2", "gethostbyaddr", "send", "sendto", "sendmsg",
+           "recv", "recvfrom", "recvmsg", "socketpair"}
+net = sorted(NETWORK & set(undefined))
+if net:
+    print(f"::error::uses network functions: {', '.join(net)}. Native code must stay offline.")
+    failed = True
+else:
+    print("Network functions: none.")
 
 sys.exit(1 if failed else 0)
