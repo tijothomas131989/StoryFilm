@@ -18,7 +18,12 @@ Checked on 13 Dec 2026 against crates.io and each project's own licence files.
 | jni, ndk | 0.22.4, 0.9.0 | MIT OR Apache-2.0 | Via Slint. |
 | log, android_logger | 0.4.35, 0.15.1 | MIT OR Apache-2.0 | Logs to Android's logcat. |
 | Kotlin standard library | 2.0.21 | Apache-2.0 | Kotlin shim. |
-| LLVM libc++ (static, `c++_static`) | NDK r30 | Apache-2.0 WITH LLVM-exception | Linked into `libstoryfilm.so` by Skia's build. |
+| LLVM libc++ (static, `c++_static`) | NDK r30 | Apache-2.0 WITH LLVM-exception | Linked into `libstoryfilm.so` by Skia's build, and into both engine libraries. |
+| jni (direct use), ndk-context | 0.22.4, 0.1.1 | MIT OR Apache-2.0 | Rust calls `StoryFilmApp.bridge` in Kotlin. Both were already in the app via Slint. |
+| libloading | 0.8.9 | ISC | Opens the engine libraries at run time. |
+| llama.cpp (in `libsf_llm.so`) | v1.1.1, commit 1579b025 | MIT | Language engine, with its own ggml (MIT). |
+| stable-diffusion.cpp (in `libsf_image.so`) | master-999f489 | MIT | Picture engine, with leejet's patched ggml (MIT). |
+| sd.cpp third party, compiled in | as pinned | Oniguruma BSD-2-Clause; utf8proc MIT (+ Unicode data licence); darts-clone BSD-2-Clause; nlohmann/json MIT; stb public domain / MIT; miniz public domain (Unlicense); kuba--/zip MIT | Text tokenisers and file reading. Not used: httplib, libwebp, libwebm, cutlass. |
 
 All other crates in the Android build were checked with `cargo tree -f '{l}'`:
 they are MIT, Apache-2.0, BSD, ISC, Zlib, Unlicense or Unicode-3.0. None is
@@ -43,6 +48,21 @@ GPL-only or non-commercial.
 | --- | --- | --- |
 | StoryFilm icon (`assets/icon/`) | Owner's own image | Supplied by the owner. |
 | Sample story "Ammu and the Paper Kite" (ml, hi, en) | Written for StoryFilm | No third-party text. |
+
+## AI models (downloaded on the phone, not in the APK)
+
+Pinned to an exact Hugging Face revision and SHA-256 in
+`crates/domain/src/models.rs`. Licences checked on each model card.
+
+| Model | File | Licence | Notes |
+| --- | --- | --- | --- |
+| Gemma 4 E2B instruct (Google) | gemma-4-E2B_q4_0-it.gguf, 3.35 GB | Apache-2.0 | Director candidate. |
+| Qwen3 4B (Alibaba) | Qwen3-4B-Q4_K_M.gguf, 2.50 GB | Apache-2.0 | Director candidate, and the text reader of FLUX.2 klein and Z-Image. |
+| FLUX.2 klein 4B (Black Forest Labs) | flux-2-klein-4b-Q4_0.gguf (leejet's GGUF), 2.46 GB; VAE 168 MB | Apache-2.0 | Picture candidate. |
+| Z-Image Turbo (Alibaba Tongyi) | z_image_turbo-Q3_K.gguf (leejet's GGUF), 3.14 GB; FLUX.1 VAE 335 MB | Apache-2.0 | Picture candidate, off by default (large). The FLUX.1 VAE file is Apache-2.0 (from FLUX.1-schnell). |
+| Realistic Vision 6.0 B1 (SG_161222) | Q8_0 GGUF (second-state), 1.77 GB | CreativeML OpenRAIL-M | Picture candidate. Commercial use allowed, with use rules (no illegal, harmful or deceptive use) that pass on to users; the repackager labels it Apache-2.0 by mistake. Ask the owner before shipping it in version 1. |
+| LCM-LoRA SD 1.5 (latent-consistency) | pytorch_lora_weights.safetensors, 135 MB | OpenRAIL++-M | Makes Realistic Vision fast (6 steps). Same kind of use rules. |
+| stories260K (test only) | ggml-org/models, 1.2 MB | MIT | Tiny model for CI tests. Never in the app. |
 
 ## Not added yet (needs a check first)
 

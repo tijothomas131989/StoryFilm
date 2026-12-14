@@ -99,3 +99,43 @@ stable-diffusion.cpp uses `posix_spawn`, which Android only has from
 Android 9 (API 28). The engine cannot be built for Android 8. Android 9 is
 from 2018; almost every phone in use runs it or newer. StoryFilm never
 starts other programs; the code is there but unused.
+
+## D14. Engines: llama.cpp and stable-diffusion.cpp, each its own library
+
+Language: llama.cpp (MIT). Pictures: stable-diffusion.cpp (MIT), which
+runs FLUX.2 klein, Z-Image and Stable Diffusion 1.5 on the CPU. Each is
+built into its own `.so` (`native/`) with its own copy of ggml, behind a
+tiny C API, and Rust opens it at run time. So the two ggml versions never
+clash, and a broken engine becomes an error message, not a crash at start.
+Both are pinned to exact commits (`native/versions.env`). arm64 builds
+target ARMv8.2 with dot product and fp16 (every arm64 phone chip since about
+2018), no OpenMP, 16 KB pages, CPU only. GPU (Vulkan/OpenCL) comes later,
+only if the speed test shows it is faster on real phones.
+
+## D15. Network rule
+
+The app asks for INTERNET only to download models, voices and fonts.
+- Only `Downloader.kt` touches the network. It sends plain GET requests to
+  `huggingface.co` or `hf.co` hosts over https, checks every redirect, and
+  checks the SHA-256 before a file gets its real name.
+- Rust has no networking code or crates; the engine libraries import no
+  socket functions.
+- `ci/check-network-rule.py`, `ci/check-native-lib.py` and the permission
+  allowlist in `ci/build-apk.sh` check this on every CI run.
+
+## D16. Speed test design (stage 1)
+
+- One button runs everything: downloads (sizes shown before), each
+  director on the Malayalam sample (the real film job: reader, story
+  keeper, director, with JSON grammar and retries), then 3 pictures per
+  picture model at 768×448 from the first good shot script (or 3 built-in
+  shots). One model in memory at a time.
+- Results are saved after every model and after every download, so
+  closing the app loses at most the model that was running; Run carries on.
+- AI threads: the phone's fast cores only (not the slow "little" ones).
+- If the phone reports "severe" heat, it waits up to 2 minutes before the
+  next model, so one model's heat does not slow the next.
+- Downloads run while the app is open (screen kept on). A background
+  download service comes with stage 2's long-job work.
+- Story keeper writes character and place looks in English, because the
+  picture models read English.

@@ -68,6 +68,9 @@ jobs:
           echo "STORYFILM_TEST_LLM=$M" >> "$GITHUB_ENV"
           echo "STORYFILM_NATIVE_DIR=$GITHUB_WORKSPACE/native/build/host-out" >> "$GITHUB_ENV"
 
+      - name: Network rule (stories never leave the phone)
+        run: python3 ci/check-network-rule.py
+
       - name: Format check
         run: cargo fmt --all -- --check
 
