@@ -2,6 +2,7 @@
 //! On Android, `android_main` is the entry point (see the Kotlin shim in
 //! `android/`).
 
+mod busy;
 pub mod crash;
 pub mod film;
 mod film_ui;

@@ -47,6 +47,7 @@ object Bridge {
                 "caption_check" -> Captions.check()
                 "pick_pictures" -> Pictures.pick(app, args)
                 "pick_status" -> Pictures.status()
+                "test_pictures" -> Pictures.testPictures(app, args)
                 "play_video" -> FilmFiles.play(app, args)
                 "share_video" -> FilmFiles.share(app, args)
                 "save_video" -> FilmFiles.save(app, args)

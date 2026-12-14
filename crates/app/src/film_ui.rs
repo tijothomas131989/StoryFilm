@@ -15,6 +15,7 @@ use storyfilm_application::media;
 use storyfilm_domain::{CameraMove, Language, TimeOfDay, Weather};
 
 use crate::film::job::{self, Draft, FilmResult, Paths, ShotDraft};
+use crate::film::paint::{self, Painted};
 use crate::platform::Platform;
 use crate::{Film, MainWindow, ShotRow};
 
@@ -33,6 +34,7 @@ struct State {
     saving: Cell<bool>,
     /// What the screen showed last time, so the poll only redraws changes.
     was_running: Cell<bool>,
+    was_painting: Cell<bool>,
     _poll: Timer,
 }
 
@@ -50,8 +52,13 @@ fn length_index(ms: u32) -> i32 {
 
 /// A small copy of the picture for the screen (320 px wide at most).
 fn thumbnail(path: &Path) -> Option<Image> {
+    sized(path, 320)
+}
+
+/// The picture at most `max_w` pixels wide.
+fn sized(path: &Path, max_w: u32) -> Option<Image> {
     let img = media::Image::from_bytes(&std::fs::read(path).ok()?).ok()?;
-    let w = img.width.min(320);
+    let w = img.width.min(max_w);
     let h = (u64::from(img.height) * u64::from(w) / u64::from(img.width)).max(1) as u32;
     let mut rgb = Vec::with_capacity((w * h * 3) as usize);
     for y in 0..h {
@@ -142,6 +149,47 @@ fn show_film(ui: &MainWindow, s: &State) {
     }
 }
 
+fn last_painted(s: &State) -> Option<Painted> {
+    paint::status()
+        .done
+        .filter(|p| p.picture.is_file())
+        .or_else(|| paint::load_last(&s.root))
+}
+
+/// The note above the description box: the download still needed, or
+/// what the box is for.
+fn paint_note(s: &State) -> String {
+    let free = s.platform.device().map_or(0, |d| d.storage_free_bytes);
+    let plan = paint::plan(&s.root, free);
+    let base = "Type a scene in English. Realistic Vision paints it on this phone, 16:9. (Approved for testing only.)";
+    match paint::download_words(&plan) {
+        Some(d) => format!("{base} {d}"),
+        None => base.into(),
+    }
+}
+
+fn show_painted(ui: &MainWindow, s: &State) {
+    let film = ui.global::<Film>();
+    match last_painted(s) {
+        Some(p) => {
+            film.set_has_painted(true);
+            film.set_painted(sized(&p.picture, 768).unwrap_or_default());
+            film.set_painted_facts(p.summary().into());
+            let added = s
+                .draft
+                .borrow()
+                .shots
+                .iter()
+                .any(|d| d.picture == p.picture);
+            film.set_painted_added(added);
+            if film.get_description().is_empty() {
+                film.set_description(p.description.as_str().into());
+            }
+        }
+        None => film.set_has_painted(false),
+    }
+}
+
 fn speedtest_pictures(dir: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
         .map(|d| {
@@ -210,6 +258,36 @@ fn poll(ui: &MainWindow, s: &State) {
         show_film(ui, s);
     }
     s.was_running.set(status.running);
+
+    let p = paint::status();
+    film.set_painting(p.running);
+    film.set_paint_stopping(p.stopping);
+    if p.running {
+        film.set_paint_progress(p.progress);
+        let mut words = p.words.clone();
+        if p.elapsed_s > 0.0 {
+            words.push_str(&format!(
+                " · {}",
+                crate::speedtest::results::duration(p.elapsed_s)
+            ));
+        }
+        film.set_paint_words(words.into());
+    } else if s.was_painting.get() {
+        film.set_paint_progress(-1.0);
+        film.set_paint_words("".into());
+        let note = if let Some(e) = &p.error {
+            format!("The picture could not be painted: {e}")
+        } else if p.stopped {
+            "Stopped. Press Paint to try again; downloaded parts are kept.".into()
+        } else if p.done.is_some() {
+            "Your picture is ready. Add it to the film, or paint again for a different one.".into()
+        } else {
+            paint_note(s)
+        };
+        film.set_paint_note(note.into());
+        show_painted(ui, s);
+    }
+    s.was_painting.set(p.running);
 
     if s.picking.get() {
         match s.platform.bridge("pick_status", json!({})) {
@@ -281,10 +359,16 @@ pub fn connect(ui: &MainWindow, root: &Path, platform: Arc<dyn Platform>) {
         picking: Cell::new(false),
         saving: Cell::new(false),
         was_running: Cell::new(false),
+        was_painting: Cell::new(false),
         _poll: Timer::default(),
     });
     show_draft(ui, &s);
     show_film(ui, &s);
+    show_painted(ui, &s);
+    ui.global::<Film>().set_paint_note(paint_note(&s).into());
+    if paint::status().running {
+        s.was_painting.set(true);
+    }
     let film = ui.global::<Film>();
     film.set_speedtest_pictures(!speedtest_pictures(&s.speedtest_pictures).is_empty());
     if job::status().running {
@@ -347,15 +431,17 @@ pub fn connect(ui: &MainWindow, root: &Path, platform: Arc<dyn Platform>) {
         add_pictures(ui, s, &copied);
     }));
 
-    film.on_add_test(with(|ui, s| match job::test_draft(&s.paths) {
-        Ok(draft) => {
-            *s.draft.borrow_mut() = draft;
-            save(s);
-            show_draft(ui, s);
-            ui.global::<Film>()
-                .set_status("Three test pictures added. Press Make film.".into());
+    film.on_add_test(with(|ui, s| {
+        match job::test_draft(&s.paths, s.platform.as_ref()) {
+            Ok(draft) => {
+                *s.draft.borrow_mut() = draft;
+                save(s);
+                show_draft(ui, s);
+                ui.global::<Film>()
+                    .set_status("Three test pictures added. Press Make film.".into());
+            }
+            Err(e) => ui.global::<Film>().set_status(e.into()),
         }
-        Err(e) => ui.global::<Film>().set_status(e.into()),
     }));
 
     film.on_remove({
@@ -487,7 +573,14 @@ pub fn connect(ui: &MainWindow, root: &Path, platform: Arc<dyn Platform>) {
 
     film.on_copy(with(|ui, s| {
         let film = ui.global::<Film>();
-        let mut text = last_film(s).map(|r| r.report()).unwrap_or_default();
+        let mut parts: Vec<String> = Vec::new();
+        if let Some(r) = last_film(s) {
+            parts.push(r.report());
+        }
+        if let Some(p) = last_painted(s) {
+            parts.push(p.report());
+        }
+        let mut text = parts.join("\n\n");
         let status = job::status();
         if status.running {
             text.push_str(&format!(
@@ -511,12 +604,45 @@ pub fn connect(ui: &MainWindow, root: &Path, platform: Arc<dyn Platform>) {
         }
     }));
 
+    film.on_paint({
+        let (weak, s) = (ui.as_weak(), s.clone());
+        move |text| {
+            let Some(ui) = weak.upgrade() else { return };
+            let film = ui.global::<Film>();
+            // Painting works without it; this only shows the progress notice.
+            let _ = s.platform.bridge("ask_notifications", json!({}));
+            match paint::start(&s.root, s.platform.clone(), &text) {
+                Ok(()) => {
+                    s.was_painting.set(true);
+                    film.set_painting(true);
+                    film.set_paint_words("Getting ready…".into());
+                    film.set_paint_note(
+                        "Painting. You can leave the app: it keeps going, and a notification shows the progress.".into(),
+                    );
+                }
+                Err(e) => film.set_paint_note(e.into()),
+            }
+        }
+    });
+
+    film.on_paint_stop(paint::stop);
+
+    film.on_add_painted(with(|ui, s| {
+        let Some(p) = last_painted(s) else { return };
+        add_pictures(ui, s, &[p.picture]);
+        let film = ui.global::<Film>();
+        film.set_painted_added(true);
+        film.set_status("Picture added. Choose how it moves and looks below.".into());
+    }));
+
     film.on_clear(with(|ui, s| {
         s.draft.borrow_mut().shots.clear();
         save(s);
         let _ = std::fs::remove_dir_all(s.paths.pictures());
         s.thumbs.borrow_mut().clear();
         show_draft(ui, s);
+        // The painted picture lived in the pictures folder too.
+        show_painted(ui, s);
         ui.global::<Film>().set_status(
             "Add 3 to 6 pictures, choose how each one moves, then press Make film.".into(),
         );

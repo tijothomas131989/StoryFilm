@@ -435,6 +435,7 @@ pub fn start(root: &Path, platform: Arc<dyn Platform>, draft: Draft) -> Result<(
     if draft.shots.is_empty() {
         return Err("Add some pictures first.".into());
     }
+    let claim = crate::busy::claim("a film is being made")?;
     {
         let mut s = shared();
         if s.status.running {
@@ -459,6 +460,7 @@ pub fn start(root: &Path, platform: Arc<dyn Platform>, draft: Draft) -> Result<(
         .name("film".into())
         .spawn(move || {
             let outcome = make(&root, platform.clone(), &draft, &stop);
+            drop(claim);
             let mut s = shared();
             s.status.running = false;
             s.status.stopping = false;
@@ -669,11 +671,25 @@ fn finish(
 }
 
 /// The test film (emulator test, and the "test pictures" button): three
-/// drawn pictures, a different camera, weather and light for each, and
-/// captions in Malayalam, Hindi and English.
-pub fn test_draft(paths: &Paths) -> Result<Draft, String> {
+/// pictures, a different camera, weather and light for each, and captions
+/// in Malayalam, Hindi and English. On the phone the pictures are photos
+/// shipped with the app (painted with Realistic Vision on the build
+/// machine); elsewhere, or if those cannot be read, drawn ones.
+pub fn test_draft(paths: &Paths, platform: &dyn Platform) -> Result<Draft, String> {
     let dir = paths.pictures();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let photos: Vec<PathBuf> = platform
+        .bridge("test_pictures", json!({ "dir": dir.to_string_lossy() }))
+        .ok()
+        .and_then(|v| {
+            v.as_array().map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(PathBuf::from)
+                    .collect()
+            })
+        })
+        .unwrap_or_default();
     let looks = [
         (
             CameraMove::SlowPush,
@@ -696,11 +712,17 @@ pub fn test_draft(paths: &Paths) -> Result<Draft, String> {
     ];
     let mut shots = Vec::new();
     for (n, (camera, weather, time, caption)) in looks.into_iter().enumerate() {
-        let path = dir.join(format!("test-{n}.img"));
-        if !path.is_file() {
-            let img = super::testpics::picture(n as u32, 1280, 720);
-            std::fs::write(&path, img.to_bytes()).map_err(|e| e.to_string())?;
-        }
+        let path = match photos.get(n) {
+            Some(p) if photos.len() == 3 && p.is_file() => p.clone(),
+            _ => {
+                let path = dir.join(format!("test-{n}.img"));
+                if !path.is_file() {
+                    let img = super::testpics::picture(n as u32, 1280, 720);
+                    std::fs::write(&path, img.to_bytes()).map_err(|e| e.to_string())?;
+                }
+                path
+            }
+        };
         shots.push(ShotDraft {
             picture: path,
             camera,
@@ -733,8 +755,9 @@ mod tests {
     use super::*;
     use crate::platform::HostPlatform;
 
-    /// The film manager is one per process, so its tests run in order.
-    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    /// The film manager is one per process, and shares the one heavy-job
+    /// slot with the painter, so these tests run in order.
+    use crate::busy::TEST_LOCK as ONE_AT_A_TIME;
 
     fn temp_root(name: &str) -> PathBuf {
         let dir =
@@ -755,7 +778,7 @@ mod tests {
         let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let root = temp_root("make");
         let paths = Paths::new(&root);
-        let draft = short(test_draft(&paths).unwrap());
+        let draft = short(test_draft(&paths, &HostPlatform).unwrap());
         start(&root, Arc::new(HostPlatform), draft.clone()).unwrap();
         let s = wait();
         assert!(s.error.is_none(), "{:?}", s.error);
@@ -784,7 +807,7 @@ mod tests {
         let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let root = temp_root("stop");
         let paths = Paths::new(&root);
-        let draft = short(test_draft(&paths).unwrap());
+        let draft = short(test_draft(&paths, &HostPlatform).unwrap());
         start(&root, Arc::new(HostPlatform), draft.clone()).unwrap();
         // Stop once the first shot is made.
         loop {

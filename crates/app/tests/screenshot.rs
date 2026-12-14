@@ -12,7 +12,7 @@ use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferTyp
 use slint::platform::{Platform, WindowAdapter};
 use slint::{ComponentHandle, PhysicalSize, PlatformError, Rgb8Pixel};
 use storyfilm::Film;
-use storyfilm::film::job;
+use storyfilm::film::{job, paint};
 use storyfilm::speedtest::{
     self,
     results::{DirectorResult, PictureResult, PictureShot, Results, Running},
@@ -135,6 +135,62 @@ fn screens_draw_and_a_film_is_made() {
     assert_eq!(film.get_shots().row_count(), 3, "the pictures are kept");
     let ready = capture(&window);
     save("3-film-ready.png", &ready);
+    ui.hide().unwrap();
+    drop(ui);
+
+    // A picture painted from a description: shown with its facts, ready
+    // to add to the film.
+    let painted_path = root.join("film/pictures/painted-1.img");
+    let painted = Image {
+        width: 768,
+        height: 432,
+        rgb: (0..768 * 432)
+            .flat_map(|i| {
+                let (x, y) = (i % 768, i / 768);
+                [(60 + y / 3) as u8, (90 + x / 8) as u8, 140]
+            })
+            .collect(),
+    };
+    std::fs::write(&painted_path, painted.to_bytes()).unwrap();
+    let facts = paint::Painted {
+        description: "a calm river in Kerala at dawn with a wooden boat".into(),
+        picture: painted_path.clone(),
+        width: 768,
+        height: 432,
+        model: "Realistic Vision 6 + LCM".into(),
+        steps: 6,
+        load_s: 31.0,
+        paint_s: 128.0,
+        peak_memory_mb: 3100,
+        ..paint::Painted::default()
+    };
+    std::fs::write(
+        root.join("film/painted.json"),
+        serde_json::to_vec(&facts).unwrap(),
+    )
+    .unwrap();
+    let ui = storyfilm::setup(root.clone()).unwrap();
+    ui.show().unwrap();
+    let film = ui.global::<Film>();
+    assert!(film.get_has_painted());
+    assert!(!film.get_painted_added());
+    assert!(
+        film.get_painted_facts().contains("Painted in 2 min"),
+        "{}",
+        film.get_painted_facts()
+    );
+    assert_eq!(film.get_description(), facts.description.as_str());
+    save("6-film-painted.png", &capture(&window));
+    film.invoke_add_painted();
+    assert_eq!(film.get_shots().row_count(), 4);
+    assert!(film.get_painted_added());
+    // Painting checks the description before anything else.
+    film.invoke_paint("അമ്മു".into());
+    assert!(
+        film.get_paint_note().contains("English"),
+        "{}",
+        film.get_paint_note()
+    );
     ui.hide().unwrap();
     drop(ui);
 

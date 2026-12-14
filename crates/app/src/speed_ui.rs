@@ -297,6 +297,13 @@ pub fn connect(ui: &MainWindow, root: &Path) {
                 ui.set_speed_status(ui.get_plan_text());
                 return;
             }
+            let claim = match crate::busy::claim("the speed test is running") {
+                Ok(c) => c,
+                Err(e) => {
+                    ui.set_speed_status(e.into());
+                    return;
+                }
+            };
             ui.set_speed_running(true);
             ui.set_speed_progress(-1.0);
             ui.set_speed_detail("".into());
@@ -324,6 +331,7 @@ pub fn connect(ui: &MainWindow, root: &Path) {
             std::thread::spawn(move || {
                 platform.keep_screen_on(true);
                 let outcome = speedtest::run(&paths, platform.as_ref(), &selected, &stop, &sink);
+                drop(claim);
                 platform.keep_screen_on(false);
                 log::info!("speed test ended: {outcome:?}");
                 let _ = weak.upgrade_in_event_loop(move |ui| {

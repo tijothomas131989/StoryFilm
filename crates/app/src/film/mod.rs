@@ -4,4 +4,5 @@
 pub mod captions;
 pub mod encoder;
 pub mod job;
+pub mod paint;
 pub mod testpics;

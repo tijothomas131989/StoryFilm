@@ -512,7 +512,7 @@ impl Live {
 }
 
 /// Downloads one file. `Ok(None)` when stopped.
-fn download(
+pub(crate) fn download(
     platform: &dyn Platform,
     f: &plan::FilePlan,
     stop: &StopSignal,
@@ -966,7 +966,7 @@ pub fn fallback_script() -> (StoryBible, ShotScript) {
     (bible, script)
 }
 
-fn picture_files(paths: &Paths, setup: &PictureSetup) -> Option<PictureFiles> {
+pub(crate) fn picture_files(paths: &Paths, setup: &PictureSetup) -> Option<PictureFiles> {
     let path = |id: &str| models::file(id).map(|f| paths.models.join(f.local_name()));
     Some(PictureFiles {
         diffusion: path(setup.diffusion)?,

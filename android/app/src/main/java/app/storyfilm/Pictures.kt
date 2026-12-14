@@ -3,6 +3,7 @@ package app.storyfilm
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ImageDecoder
 import android.graphics.Paint
@@ -139,6 +140,31 @@ object Pictures {
         } finally {
             bitmap.recycle()
         }
+    }
+
+    /**
+     * The test pictures shipped in the app (assets/testpics/photo-test-N.jpg),
+     * written once as SFIM into `dir`. Returns their paths, in order.
+     */
+    fun testPictures(app: StoryFilmApp, args: JSONObject): JSONArray {
+        val dir = File(args.getString("dir"))
+        dir.mkdirs()
+        val names = app.assets.list("testpics").orEmpty().filter { it.endsWith(".jpg") }.sorted()
+        val out = JSONArray()
+        for (name in names) {
+            val file = File(dir, name.removeSuffix(".jpg") + ".img")
+            if (!file.isFile) {
+                val bitmap = app.assets.open("testpics/$name").use { BitmapFactory.decodeStream(it) }
+                    ?: throw IllegalStateException("could not read the test picture $name")
+                try {
+                    writeSfim(bitmap, file)
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            out.put(file.path)
+        }
+        return out
     }
 
     /** "SFIM", width and height (little-endian), then RGB bytes. */
