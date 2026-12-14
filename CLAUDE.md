@@ -46,6 +46,10 @@ outputs from there.
 - Check current library versions and licences before adding them.
   Record each in `docs/LICENCES.md`.
 - If something is risky or unclear, ask the owner first.
+- Don't ask the owner about small choices: decide, and record it in
+  `docs/DECISIONS.md`.
+- If something can't work on the owner's phone, say so early and give
+  options.
 - Write short, plain messages for a phone screen. Lead with the result.
 
 ## App icon
@@ -53,7 +57,9 @@ outputs from there.
 The launcher icon is the owner's StoryFilm image (`assets/icon/storyfilm.png`).
 Do not design other icons.
 
-## First task (done when CI is green, APK installs, README explains it)
+## First task: done (PR #1)
+
+Done when CI is green, the APK installs, and the README explains it.
 
 1. Save this brief as CLAUDE.md.
 2. Show a short plan and wait for OK.
@@ -63,3 +69,30 @@ Do not design other icons.
 6. Test the full workflow with fakes, including resume after a stopped job.
 7. CI: fmt, clippy, tests, and a debug APK for arm64 with one screen that
    runs the fake workflow and shows each step.
+
+## Version 1 goal
+
+The owner gives a chapter (text or PDF) and gets a narrated 60-second 720p
+MP4 in Malayalam, Hindi or English, made offline on the phone.
+
+## Network rule
+
+The app may use the internet **only** to download models, voices and
+fonts. Stories, pictures, audio and films never leave the phone. CI checks
+this (see `docs/DECISIONS.md`): only the download module may open network
+connections, and only to the allowed download hosts.
+
+## Version 1 plan (work in this order)
+
+1. **Speed test.** Run the real candidate models on the owner's phone and
+   show time, memory and heat for each.
+2. **Film engine.** Turn still pictures into a real MP4: camera motion,
+   rain, fog and captions, encoded by the phone's hardware encoder.
+3. **Voice and input.** Narration, PDF reading with OCR, and 5 tested
+   fonts per language.
+4. **Local AI.** Replace the fakes with the real models.
+5. **Finish.** Downloads that show their size first, a button to report
+   AI content, and a release build.
+
+At the end of each stage: send the owner the APK link and a short phone
+test, then wait for their result before starting the next stage.
