@@ -1,0 +1,94 @@
+# Decisions
+
+Short records of choices made while building. Newest at the bottom.
+
+## D1. Workspace and crates (13 Dec 2026)
+
+`crates/domain` (no I/O), `crates/application` (use cases, job runner, port
+traits), `crates/adapter-fake` (a fake for every port), `crates/adapter-fs`
+(project store on disk), `crates/app` (Slint screen, Android entry point),
+`android/` (Kotlin shim and Gradle). Dependencies point inward only.
+
+## D2. Shot script version 1
+
+JSON with `"version": 1`. Unknown fields and unknown words are refused, with
+the exact path (`shots[2].camera.move`). Sets and characters must come from
+the story bible; every line must be in the film's language; at most 40
+shots, 4 characters per shot, 280 characters per line. A wrong director
+answer is sent back with its problems, up to 3 tries.
+
+## D3. Job steps and saving
+
+Steps: check phone, read text, find scenes, story bible, direct shots,
+narrate, paint pictures, add depth, render clips, join film. Voice comes
+before pictures; shot length = spoken line + 0.6 s (at least 2 s; silent
+shots 2.5 s). The project is saved after every step and after every shot
+inside per-shot steps. A stop throws away only a half-rendered clip. Only
+one AI model is loaded at a time. Films over 60 s are refused.
+
+## D4. Clips are stored as bytes for now
+
+Encoded clips go through the project store as bytes. Fine for fakes; the
+real MediaCodec encoder will likely write files directly and pass paths.
+Revisit when the real encoder is added.
+
+## D5. Android build
+
+cargo-ndk builds `libstoryfilm.so` for arm64-v8a with NDK r30 (16 KB pages
+by default); Gradle packages it with a tiny Kotlin `NativeActivity`
+subclass. CI checks 16 KB alignment of every `.so` and of the APK, and that
+the APK has no INTERNET permission. minSdk 26 (Android 8), target 36.
+
+## D6. Slint renderer
+
+On Android, Slint's backend draws with Skia (it is built in, not optional).
+On the build server, Slint's software renderer draws headless screenshots
+for CI, so the screen can be checked without a phone.
+
+## D7. Application id
+
+`app.storyfilm` for now. It cannot change after the first Play upload, so
+confirm it with the owner before that.
+
+## D8. Debug signing
+
+One permanent debug key lives in the repository secret
+`STORYFILM_DEBUG_KEYSTORE` (base64 of a PKCS12 keystore, alias
+`androiddebugkey`, passwords `android`). CI decodes it and prints its
+SHA-256, so every APK installs over the last one. Without the secret, CI
+falls back to a cached key and warns. The keystore file is never committed.
+
+## D9. App icon
+
+The owner's StoryFilm image. Its black corners are made transparent
+(`tools/make_icon_cutout.py`). Adaptive icon: the art fills 68 of 108 dp on
+a deep-blue background, so round launchers keep the whole word
+(`tools/make_android_icons.py`).
+
+## D10. Crash screen
+
+A tiny Kotlin `LaunchActivity` starts first. It shows any waiting crash
+report, then loads `libstoryfilm.so` itself, so a failed load becomes a
+readable screen instead of an instant close. `CrashActivity` runs in its own
+process (`:crash`) with a Copy button. Sources of a report: the Rust panic
+hook (`files/crash-report.txt`), the Kotlin uncaught-exception handler, and
+Android's exit info (API 30+) for native crashes that leave no file. All
+local: nothing is sent anywhere.
+
+## D11. Emulator test in CI
+
+Each run builds an x86_64 APK and opens it on an Android 15 (API 35)
+emulator with reactivecircus/android-emulator-runner. A file
+`files/autorun` makes the app press Run. The test fails if the test film is
+not made, logcat shows a crash, a crash report exists or the crash screen
+shows. Logcat and screenshots are uploaded. CI also checks the `.so` for
+symbols no NDK library provides (`ci/check-native-lib.py`).
+
+## D12. NDK r30 (the first crash)
+
+The first APKs closed at once on open. Cause: Skia's prebuilt library
+(pulled in by Slint) calls the C++ function `std::__hash_memory`. The C++
+runtime in NDK r28 does not have it, so Android refused to load
+`libstoryfilm.so`. `ci/check-native-lib.py` found it in both arm64 and
+x86_64 builds. NDK r29 lacks it too. Fix: build with NDK r30. CI now fails if any symbol is
+missing, so this cannot ship again unnoticed.

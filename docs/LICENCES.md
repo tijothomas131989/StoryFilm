@@ -1,0 +1,52 @@
+# Licence register
+
+Every library, tool, model, voice and font goes here **before** it is added.
+Rule from the brief: no GPL or non-commercial licences without asking the owner.
+
+Checked on 13 Dec 2026 against crates.io and each project's own licence files.
+
+## In the app (shipped inside the APK)
+
+| Name | Version | Licence we use | Notes |
+| --- | --- | --- | --- |
+| Slint (`slint`, `i-slint-*`) | 1.19.1 | Slint Royalty-free 2.0 | Triple-licensed (GPL-3.0 / Royalty-free / commercial). We use the Royalty-free licence, which needs attribution: the app shows the "Made with Slint" panel (`AboutSlint`). Keep it. |
+| Skia (`skia-safe`, `skia-bindings`) | 0.157.0 | MIT (bindings), BSD-3-Clause (Skia) | Pulled in by Slint's Android backend to draw the screen. |
+| serde, serde_json | 1.0.230, 1.0.157 | MIT OR Apache-2.0 | JSON. |
+| serde_path_to_error | 0.1.20 | MIT OR Apache-2.0 | Exact error paths in the shot script (`shots[2].camera.move`). |
+| thiserror | 2.0.21 | MIT OR Apache-2.0 | Error types. |
+| android-activity | 0.6.1 | MIT OR Apache-2.0 | Via Slint. NativeActivity glue. |
+| jni, ndk | 0.22.4, 0.9.0 | MIT OR Apache-2.0 | Via Slint. |
+| log, android_logger | 0.4.35, 0.15.1 | MIT OR Apache-2.0 | Logs to Android's logcat. |
+| Kotlin standard library | 2.0.21 | Apache-2.0 | Kotlin shim. |
+| LLVM libc++ (static, `c++_static`) | NDK r30 | Apache-2.0 WITH LLVM-exception | Linked into `libstoryfilm.so` by Skia's build. |
+
+All other crates in the Android build were checked with `cargo tree -f '{l}'`:
+they are MIT, Apache-2.0, BSD, ISC, Zlib, Unlicense or Unicode-3.0. None is
+GPL-only or non-commercial.
+
+## Build tools only (not shipped)
+
+| Name | Version | Licence |
+| --- | --- | --- |
+| cargo-ndk | 4.1.2 | Apache-2.0 OR MIT |
+| Android NDK | r30 (30.0.16248370) | Apache-2.0 and others (Android SDK terms) |
+| Android Gradle Plugin | 8.13.0 | Apache-2.0 |
+| Gradle | 8.13 | Apache-2.0 |
+| slint-build | 1.19.1 | Slint Royalty-free 2.0 |
+| reactivecircus/android-emulator-runner (GitHub Action) | v2 | Apache-2.0 |
+| Android Emulator and system image (API 35, google_apis, x86_64) | from the SDK | Android SDK terms; used in CI only |
+| actions/checkout, setup-java, cache, upload-artifact; gradle/actions | v4 | MIT |
+
+## Assets
+
+| Name | Licence | Notes |
+| --- | --- | --- |
+| StoryFilm icon (`assets/icon/`) | Owner's own image | Supplied by the owner. |
+| Sample story "Ammu and the Paper Kite" (ml, hi, en) | Written for StoryFilm | No third-party text. |
+
+## Not added yet (needs a check first)
+
+AI models, voices, fonts, OCR. Check each voice and model licence, not only
+the engine's. Known traps: Piper (engine is GPL-3.0), Meta MMS-TTS
+(non-commercial), Depth Anything V2 Base/Large/Giant (non-commercial; Small
+is Apache-2.0).

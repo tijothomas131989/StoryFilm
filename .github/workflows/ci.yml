@@ -1,0 +1,129 @@
+name: CI
+
+# Every push and pull request: format check, clippy, tests (with test
+# outputs you can look at), a debug APK for arm64 phones, and an emulator
+# test that opens the app and makes the test film.
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Format, clippy, tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust toolchain (version from rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - name: System libraries for the host build (fonts for screenshots)
+        run: sudo apt-get update -q && sudo apt-get install -y -q libfontconfig1-dev
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: host-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: host-${{ runner.os }}-
+
+      - name: Format check
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Tests
+        env:
+          STORYFILM_TEST_OUTPUT: ${{ github.workspace }}/test-outputs
+        run: cargo test --workspace --locked
+
+      - name: Upload test outputs (storyboards, screens, shot scripts)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-outputs
+          path: test-outputs
+          if-no-files-found: warn
+          retention-days: 30
+
+  android:
+    name: Debug APK (arm64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/android-setup
+        with:
+          cache-key: android-arm64
+          debug-keystore: ${{ secrets.STORYFILM_DEBUG_KEYSTORE }}
+
+      - name: Build and check the APK
+        run: ci/build-apk.sh arm64-v8a dist/storyfilm-debug.apk
+
+      - name: Upload the APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: storyfilm-debug-apk
+          path: dist/storyfilm-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  emulator:
+    name: Emulator test (x86_64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Allow the emulator to use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: ./.github/actions/android-setup
+        with:
+          cache-key: android-x86_64
+          debug-keystore: ${{ secrets.STORYFILM_DEBUG_KEYSTORE }}
+
+      - name: Build and check the x86_64 APK
+        run: ci/build-apk.sh x86_64 dist/storyfilm-debug-x86_64.apk
+
+      - name: Run the app on an Android 15 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot
+          disable-animations: true
+          script: bash ci/emulator-test.sh
+
+      - name: Upload logcat, screenshots and crash report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-output
+          path: emulator-output
+          if-no-files-found: warn
+          retention-days: 30

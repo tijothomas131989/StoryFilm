@@ -1,0 +1,40 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/domain",
+    "crates/application",
+    "crates/adapter-fake",
+    "crates/adapter-fs",
+    "crates/app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT OR Apache-2.0"
+publish = false
+
+# Every dependency here has a row in docs/LICENCES.md.
+[workspace.dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+serde_path_to_error = "0.1.20"
+thiserror = "2.0.21"
+storyfilm-domain = { path = "crates/domain" }
+storyfilm-application = { path = "crates/application" }
+storyfilm-adapter-fake = { path = "crates/adapter-fake" }
+storyfilm-adapter-fs = { path = "crates/adapter-fs" }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+# Small and quick native library for the APK.
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = "debuginfo"

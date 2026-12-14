@@ -1,0 +1,97 @@
+name: Android build setup
+description: Java, Gradle, Rust (from rust-toolchain.toml), NDK r30, cargo-ndk and the debug signing key.
+
+inputs:
+  debug-keystore:
+    description: Base64 of the permanent debug keystore (secret STORYFILM_DEBUG_KEYSTORE). Empty means use a cached key.
+    required: false
+    default: ""
+  cache-key:
+    description: Name for the Rust build cache.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: "17"
+
+    - uses: gradle/actions/setup-gradle@v4
+      with:
+        gradle-version: "8.13"
+        # Save downloads on branches too, so Maven Central is asked less.
+        cache-read-only: false
+
+    - name: Rust toolchain (version from rust-toolchain.toml)
+      shell: bash
+      run: |
+        rustup toolchain install
+        rustup target list --installed
+
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+          ~/.cargo/bin/cargo-ndk
+          target
+        key: ${{ inputs.cache-key }}-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+        restore-keys: ${{ inputs.cache-key }}-${{ runner.os }}-
+
+    - name: Android SDK parts (NDK r30, platform 36, build tools 36)
+      shell: bash
+      run: |
+        # Skia's prebuilt library (via Slint) calls std::__hash_memory,
+        # which only newer libc++ has. With r28 the app crashed on open
+        # ("cannot locate symbol"); r29 lacks it too. See D12.
+        NDK_VERSION=30.0.16248370
+        SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+        (yes || true) | "$SDKM" "ndk;$NDK_VERSION" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+        # The runner also has an older NDK; point both names at ours.
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+        echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+        # Slint's build script compiles a small Java helper. cargo-ndk sets
+        # the platform to 26 (our minSdk), which is not installed, so point
+        # it at the platform 36 android.jar and build tools directly.
+        echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar" >> "$GITHUB_ENV"
+        echo "ANDROID_BUILD_TOOLS_VERSION=36.0.0" >> "$GITHUB_ENV"
+
+    - name: Install cargo-ndk
+      shell: bash
+      run: |
+        if ! cargo ndk --version 2>/dev/null | grep -q "4.1.2"; then
+          cargo install cargo-ndk --version 4.1.2 --locked --force
+        fi
+        cargo ndk --version
+
+    # Only when there is no permanent key: a key cached between runs.
+    - uses: actions/cache@v4
+      if: inputs.debug-keystore == ''
+      with:
+        path: ~/.android/debug.keystore
+        key: storyfilm-debug-keystore-v1
+
+    - name: Debug signing key
+      shell: bash
+      env:
+        KEYSTORE_B64: ${{ inputs.debug-keystore }}
+      run: |
+        KS="$HOME/.android/debug.keystore"
+        mkdir -p "$(dirname "$KS")"
+        if [ -n "$KEYSTORE_B64" ]; then
+          printf '%s' "$KEYSTORE_B64" | tr -d ' \r\n\t' | base64 -d > "$KS"
+          if ! keytool -list -keystore "$KS" -storepass android -alias androiddebugkey > /dev/null 2>&1; then
+            echo "::error::The STORYFILM_DEBUG_KEYSTORE secret is damaged. Paste the whole text again."
+            exit 1
+          fi
+          echo "Using the permanent debug key from the STORYFILM_DEBUG_KEYSTORE secret."
+        elif [ -f "$KS" ]; then
+          echo "::notice::No STORYFILM_DEBUG_KEYSTORE secret yet. Using the cached debug key."
+        else
+          keytool -genkeypair -keystore "$KS" -storepass android -alias androiddebugkey -keypass android \
+            -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          echo "::notice::No STORYFILM_DEBUG_KEYSTORE secret yet. Made a temporary debug key."
+        fi
+        keytool -list -v -keystore "$KS" -storepass android | grep -m1 "SHA256:"
