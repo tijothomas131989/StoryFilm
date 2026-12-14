@@ -117,6 +117,8 @@ pub struct StepTime {
     pub step: String,
     pub ms: u64,
     pub tries: u32,
+    /// The step gave up (for example, wrong answers every try).
+    pub failed: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -329,12 +331,13 @@ impl Results {
                     .steps
                     .iter()
                     .map(|s| {
-                        let tries = if s.tries > 1 {
-                            format!(" ({} tries)", s.tries)
-                        } else {
-                            String::new()
+                        let note = match (s.tries, s.failed) {
+                            (0 | 1, false) => String::new(),
+                            (0 | 1, true) => " (failed)".into(),
+                            (n, false) => format!(" ({n} tries)"),
+                            (n, true) => format!(" ({n} tries, failed)"),
                         };
-                        format!("{} {}{tries}", s.step, duration(s.ms as f64 / 1000.0))
+                        format!("{} {}{note}", s.step, duration(s.ms as f64 / 1000.0))
                     })
                     .collect();
                 line(&mut r, format!("    Steps: {}", steps.join(", ")));
@@ -535,11 +538,19 @@ mod tests {
                     step: "reader".into(),
                     ms: 62_000,
                     tries: 1,
+                    failed: false,
                 },
                 StepTime {
                     step: "director".into(),
                     ms: 130_000,
                     tries: 2,
+                    failed: false,
+                },
+                StepTime {
+                    step: "story keeper".into(),
+                    ms: 5_000,
+                    tries: 3,
+                    failed: true,
                 },
             ],
             ..DirectorResult::default()
@@ -562,7 +573,7 @@ mod tests {
             "Step: picture 2 of 3: painting · for 43.0 s",
             "Progress: step 3 of 4 · 14.2 s per step",
             "Last progress: 3.0 s ago",
-            "Steps: reader 1 min 2 s, director 2 min 10 s (2 tries)",
+            "Steps: reader 1 min 2 s, director 2 min 10 s (2 tries), story keeper 5.0 s (3 tries, failed)",
         ] {
             assert!(text.contains(want), "missing {want:?} in:\n{text}");
         }

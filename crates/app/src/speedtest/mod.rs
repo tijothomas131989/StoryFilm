@@ -707,7 +707,7 @@ fn run_director(
             JobEvent::Retrying { .. } => {
                 tries.fetch_add(1, Ordering::Relaxed);
             }
-            JobEvent::Finished { step, .. } => {
+            JobEvent::Finished { step, .. } | JobEvent::Failed { step, .. } => {
                 if matches!(
                     step,
                     Step::ReadScenes | Step::BuildStoryBible | Step::DirectShots
@@ -716,6 +716,7 @@ fn run_director(
                         step: step_name(step).into(),
                         ms: step_started.elapsed().as_millis() as u64,
                         tries: tries.load(Ordering::Relaxed),
+                        failed: matches!(event, JobEvent::Failed { .. }),
                     });
                 }
                 if step == Step::DirectShots {
