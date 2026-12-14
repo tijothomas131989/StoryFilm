@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Installs the x86_64 APK on the emulator and makes the test film (the
+# First tests the model manager (see models_test below). Then installs
+# the x86_64 APK again and makes the test film (the
 # autorun file presses "Try with 3 test pictures" and "Make film"). While
 # it renders, presses Home: the film must still finish in the background.
 # Then checks the MP4 opens (on the phone and with ffprobe here), and
@@ -16,6 +17,83 @@ RESULT=0
 
 adb wait-for-device
 echo "Emulator: Android $(adb shell getprop ro.build.version.release), $(adb shell getprop ro.product.cpu.abi)" | tee "$OUT/device.txt"
+# ---- The model manager (stage 1): runs first, on its own install. ----
+# Two small test files go in "StoryFilm Models"; the app's model test
+# picks that folder through Android's real picker (pick-folder.py taps it),
+# reads the files in place with both engines, checks a checksum, moves a
+# file in, downloads one in, and deletes one. Then the app is uninstalled:
+# the folder and its files must still be there.
+models_test() {
+  local DIR="/sdcard/StoryFilm Models" TMP="$OUT/model-files"
+  mkdir -p "$TMP"
+  curl -sSfL --retry 3 -o "$TMP/stories260K.gguf" \
+    https://huggingface.co/ggml-org/models/resolve/499bc8821c6b12b4e53c5bffcb21ec206f212d81/tinyllamas/stories260K.gguf \
+    || { fail "could not download the tiny test model"; return; }
+  echo "270cba1bd5109f42d03350f60406024560464db173c0e387d91f0426d3bd256d  $TMP/stories260K.gguf" | sha256sum -c - \
+    || { fail "the tiny test model has the wrong checksum"; return; }
+  python3 - "$TMP/tiny.safetensors" <<'PY'
+import json, struct, sys
+tensors = [("first_stage_model.decoder.conv_in.weight", 64),
+           ("first_stage_model.decoder.conv_in.bias", 8),
+           ("model.diffusion_model.out.2.weight", 4096)]
+header, data = {}, b""
+for name, n in tensors:
+    start = len(data)
+    data += b"".join(struct.pack("<f", k * 0.25 - 1.0) for k in range(n))
+    header[name] = {"dtype": "F32", "shape": [n], "data_offsets": [start, len(data)]}
+h = json.dumps(header, separators=(",", ":"))
+h += " " * (-len(h) % 8)
+open(sys.argv[1], "wb").write(struct.pack("<Q", len(h)) + h.encode() + data)
+PY
+  adb shell "mkdir -p '$DIR'"
+  adb push "$TMP/stories260K.gguf" "$DIR/stories260K.gguf"
+  adb push "$TMP/tiny.safetensors" "$DIR/tiny.safetensors"
+  adb shell "ls -l '$DIR'"
+
+  adb install -r "$APK" || { fail "install failed"; return; }
+  adb logcat -c
+  adb shell "run-as $PKG mkdir -p files"
+  adb shell "run-as $PKG sh -c 'echo models > files/autorun'"
+  adb shell "run-as $PKG cat files/autorun" | grep -q models || fail "could not make the models autorun file"
+  adb shell am start -W -n "$PKG/.LaunchActivity" > /dev/null
+  python3 ci/pick-folder.py "$OUT" || fail "the folder picker could not be tapped through"
+
+  local DONE=0
+  for i in $(seq 1 100); do
+    sleep 3
+    if adb logcat -d -s storyfilm:I | grep -qE "model test: done|models: Testing the model manager"; then DONE=1; break; fi
+    if ! adb shell pidof "$PKG" >/dev/null 2>&1; then echo "The app process is gone."; break; fi
+  done
+  adb exec-out screencap -p > "$OUT/screen-models.png" || true
+  adb logcat -d > "$OUT/logcat-models.txt"
+  echo "Model test lines:"
+  grep -E "model test:|model folder:|model manager" "$OUT/logcat-models.txt" | sed 's/^.*storyfilm[^:]*: //' | tee "$OUT/model-test.txt"
+  [ "$DONE" = 1 ] || fail "the model test did not finish"
+  for what in "llama.cpp reads a file in the folder in place" \
+              "stable-diffusion.cpp reads a file in the folder in place" \
+              "checksum of a file in the folder" \
+              "move from the app's storage into the folder" \
+              "download into the folder" \
+              "make and delete a file in the folder"; do
+    grep -qF "model test: $what: OK" "$OUT/logcat-models.txt" || fail "model test: $what"
+  done
+  grep -q "model test: done, all checks passed" "$OUT/logcat-models.txt" || fail "the model test found problems"
+  if grep -qE "Process: app\.storyfilm|Fatal signal.*storyfilm|panicked" "$OUT/logcat-models.txt"; then
+    fail "StoryFilm crashed in the model test"
+    grep -E -B3 -A25 "Process: app\.storyfilm|Fatal signal.*storyfilm|panicked" "$OUT/logcat-models.txt" | head -60
+  fi
+
+  # Uninstall: the folder is the owner's, so the models stay.
+  adb uninstall "$PKG"
+  adb shell "ls -l '$DIR'" | tee "$OUT/folder-after-uninstall.txt"
+  for f in stories260K.gguf moved_stories.gguf downloaded_stories.gguf; do
+    grep -q "$f" "$OUT/folder-after-uninstall.txt" || fail "$f is gone after uninstall"
+  done
+  grep -q "delete-me" "$OUT/folder-after-uninstall.txt" && fail "the test file was not deleted"
+}
+models_test
+
+# ---- The test film, on a fresh install. ----
 adb install -r "$APK" || { fail "install failed"; exit 1; }
 adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
 adb logcat -c
