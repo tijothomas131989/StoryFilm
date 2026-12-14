@@ -5,6 +5,7 @@
 pub mod bible;
 pub mod issue;
 pub mod language;
+pub mod models;
 pub mod project;
 pub mod scene;
 pub mod shotscript;
