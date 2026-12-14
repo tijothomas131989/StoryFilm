@@ -490,6 +490,9 @@ height, so heads near the top were cut off.
   refuses to open that path again, small native wrappers (Android only)
   read through the already-open file instead. The log says which way was
   used ("opened again" or "read through the open file").
+  On the Android 15 emulator, Android refused to open the path again
+  for both engines; both read the file through the open file instead,
+  and llama.cpp wrote text from it. The phone may differ: the log says.
 - Order of use when a model is in more than one place: the folder, then a
   linked file, then the app's own storage (older downloads).
 - Every file's SHA-256 is checked against the catalogue before first use
