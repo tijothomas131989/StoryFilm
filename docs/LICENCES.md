@@ -64,6 +64,7 @@ Pinned to an exact Hugging Face revision and SHA-256 in
 | Z-Image Turbo (Alibaba Tongyi) | z_image_turbo-Q3_K.gguf (leejet's GGUF), 3.14 GB; FLUX.1 VAE 335 MB | Apache-2.0 | Picture candidate, off by default (large). The FLUX.1 VAE file is Apache-2.0 (from FLUX.1-schnell). |
 | Realistic Vision 6.0 B1 (SG_161222) | Q8_0 GGUF (second-state), 1.77 GB | CreativeML OpenRAIL-M | Picture candidate. Commercial use allowed, with use rules (no illegal, harmful or deceptive use) that pass on to users; the repackager labels it Apache-2.0 by mistake. The owner approved it for testing only (2026-12-14). Ask again before version 1. |
 | LCM-LoRA SD 1.5 (latent-consistency) | pytorch_lora_weights.safetensors, 135 MB | OpenRAIL++-M | Makes Realistic Vision fast (6 steps). Same kind of use rules. |
+| Test-film photos (3 JPEGs in the APK) | painted on the build machine with Realistic Vision 6 + LCM-LoRA, about 0.2 MB | Our own pictures, made under CreativeML OpenRAIL-M use rules | For the test film only (D26), like Realistic Vision itself (D17). |
 | stories260K (test only) | ggml-org/models, 1.2 MB | MIT | Tiny model for CI tests. Never in the app. |
 
 ## Not added yet (needs a check first)

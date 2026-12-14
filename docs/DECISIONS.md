@@ -285,7 +285,116 @@ these permissions plus INTERNET.
   letters and that conjuncts really join (ക്ഷ narrower than ക്‌ഷ, क्ष than
   क्‌ष); the result is in Copy results. The emulator test fails if not.
 - Our own tested fonts (5 per language) come in stage 3.
-- The film page has no fake "Test film" any more; three drawn test
-  pictures (a village, a river, a house at night) make a film with no
-  gallery and no AI.
+- The film page has no fake "Test film" any more; three test pictures
+  (a village, a river, a house at dusk) make a film with no gallery and
+  no AI (D26).
 
+
+## D24. A natural film look (2026-12-14)
+
+The first test film looked like a video game: flat drawn pictures and
+strong effects. Real photos carry their own light, so effects now only
+lean them gently:
+
+- Camera: speeds up over the first 30% of the shot, glides, and slows to
+  a stop over the last 30% (half-cosine speed ramps, tested to never
+  jump). Moves are about a tenth of the picture and never run into its
+  edge (a clamped move used to stop dead mid-shot).
+- Colour: small shifts per time of day; night is still clearly night.
+  Highlights roll off softly instead of clipping flat.
+- Fog: wide, soft banks drifting slowly sideways, thickest in the far
+  middle of the frame, thinner on the near ground and the sky.
+- Rain in depth: far rain is many short faint streaks; near rain is a few
+  long, wide, soft streaks rushing past; heavy rain adds a middle layer.
+- Wind: small soft specks (they were square blocks).
+- Light film grain (about 2.6 levels of 255 in the mid-tones, less in
+  highlights), new every frame, from one small tile: cheap.
+- Small pictures (a 768×432 painted one) are enlarged once per shot with
+  a bicubic (Catmull-Rom) filter, so zoomed views stay sharp.
+
+## D25. Paint from a description (2026-12-14)
+
+- On Make a film: type a scene in English, Realistic Vision 6 + LCM
+  paints it at 768×448 and the middle 768×432 (exactly 16:9) is kept.
+  The card shows the time (and loading time), memory peak and heat, then
+  Add to film or Paint again (a new picture each time). Copy results
+  includes the facts. Realistic Vision stays testing only (D17).
+- The model files are the speed test's (one download of 1.90 GB, shown
+  before it starts, from Hugging Face only, D15).
+- English only, at most 400 letters: the model reads only English and
+  only about 75 words. Other scripts get a plain message.
+- Painting runs on its own thread with the progress notification, like
+  a film, so the app can be left.
+- One heavy job at a time (`busy.rs`): the speed test, a film or a
+  picture. Only one AI model is ever in memory.
+- Memory: flash attention and a tiled picture decoder are on. On the
+  build machine (4 cores) this cut the memory peak from 4.2 GB to 2.4 GB
+  (the app's own memory from about 2.4 GB to 0.7 GB; the rest is the
+  model file, which Android can drop and re-read).
+- Measured on the build machine: see D27.
+
+## D26. Test pictures are photos (2026-12-14)
+
+The three test-film pictures are photos painted with Realistic Vision
+on the build machine (village road, backwaters, house at dusk), shipped
+as small JPEGs in the APK (`android/app/src/main/assets/testpics/`,
+about 0.2 MB) and decoded by Android. The build machine's tests keep the
+drawn pictures. The emulator test checks the photos are used. Like
+Realistic Vision itself, these are for testing only (D17).
+
+## D27. Realistic Vision on the owner's phone
+
+The owner's phone: Samsung Galaxy A54 (Exynos 1380: 4 fast cores at
+2.4 GHz and 4 slow ones), 8 GB memory, Android 17.
+
+Measured on the build machine (4 server cores at 2.1 GHz, no GPU),
+768×448, 6 steps:
+
+| Setting | Time per picture | Memory peak |
+|---|---|---|
+| Plain | 4 to 5 min | 4.2 GB |
+| With memory savers (flash attention, tiled decoding; the app uses these) | about 5 min | 2.4 GB |
+
+Other builds ran on the same machine at the same time, so the times are
+on the slow side. The pictures look like photos (village road, river at
+sunset, a house in the rain, a backwater boat).
+
+The A54's 4 fast cores are about as fast as these 4 server cores, maybe
+up to 1.5 times slower, so expect about 5 to 8 minutes per picture on the
+phone. It fits in memory (8 GB). It works, but it is slow: fine for a
+few pictures, slow for a whole film. The Paint card and the speed test
+show the real numbers.
+
+If it is too slow, in order of preference:
+
+1. Smaller pictures (576×320), enlarged by the film's sharp upscaler:
+   about twice as fast (measured: 2 min instead of 4 to 5), a little
+   softer.
+2. Fewer steps (4 instead of 6): about a third faster, a little less
+   detail.
+3. Tiny picture decoder (TAESD, MIT licence, 10 MB download): the last
+   stage gets much faster, slightly softer.
+4. The phone's GPU (Vulkan): could be several times faster, but needs
+   real work and does not work on every phone.
+5. Gallery photos for the pictures, AI only for what is missing.
+
+## D28. Depth movement: cost estimate, not built
+
+"Depth movement" means near things move more than far ones when the
+camera moves (2.5D parallax). Not built yet; estimate:
+
+- Model: Depth Anything V2 Small (Apache-2.0, the only allowed size),
+  24.8 M parameters. Download 27 MB (8-bit) or 50 MB (16-bit).
+- Something to run it: ONNX Runtime (MIT) adds about 6 to 15 MB to the
+  APK; or a port to ggml, which we already ship (no APK growth, about a
+  week of work).
+- Memory: about 150 to 300 MB while it reads one picture, freed after.
+  The film adds about 1 MB per picture for its depth map.
+- Time: about 1 to 3 s per picture on a mid-range phone, once. Rendering
+  gets about 1.4 to 1.8 times slower (one extra look-up per pixel and
+  hiding the edges of near things).
+- The renderer already receives a depth map per shot (flat today), so no
+  redesign is needed.
+- Limits: moves must stay small, or the edges of near things stretch.
+  Filling in what was hidden behind them properly needs an in-painting
+  model (another 2 GB and minutes per picture): not worth it now.

@@ -3,12 +3,15 @@
 StoryFilm turns a chapter (text or PDF) into a short narrated picture film,
 on an Android phone, offline. It is written in Rust.
 
-**Today it is a test build (stage 2: film engine).** It has two tabs:
+**Today it is a test build (stage 2: film engine).** It has two pages,
+switched with the bar at the bottom:
 
 - **Make a film** turns 3 to 6 of your pictures into a real 720p MP4:
-  slow zoom and pan, cross-fades, rain, fog and light, captions in
-  Malayalam, Hindi or English. Play, Share and Save it. It keeps going
-  when you leave the app, with a progress notification.
+  gentle zoom and pan, cross-fades, near and far rain, soft fog, light
+  and film grain, captions in Malayalam, Hindi or English. Play, Share
+  and Save it. **Paint from a description** makes a picture from an
+  English sentence with Realistic Vision (for testing only). It keeps
+  going when you leave the app, with a progress notification.
 - **Speed test** runs real AI models on your phone: it downloads them,
   lets two director models write a shot script for the Malayalam sample
   story, and lets two picture models paint three shots. It measures speed,
@@ -68,7 +71,10 @@ It works even when the app's main engine cannot load at all.
 **Make a film tab**
 
 1. Tap **Add from gallery** and pick 3 to 6 pictures (or **Try with 3
-   test pictures**, or **Speed test pictures** after a speed test).
+   test pictures**, or **Add speed test pictures** after a speed test).
+   Or type a scene in English under **Paint from a description**, tap
+   **Paint**, then **Add to film**. The first time it downloads 1.90 GB;
+   each picture takes minutes. The card shows the time and memory.
 2. For each picture choose the camera move, length, weather and light,
    and type a caption if you like. Pick the caption language at the top.
 3. Tap **Make film**. Android may ask to show notifications: allow it to

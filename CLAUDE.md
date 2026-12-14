@@ -126,3 +126,10 @@ Android bridge: `Bridge.kt`, `crates/app/src/platform.rs`. minSdk is 28
 (D13).
 Realistic Vision 6 and its LCM-LoRA are approved for testing only: ask
 the owner again before using them in version 1 (D17).
+Stage 2b (owner's feedback "looks like Minecraft"): natural film look
+(D24), "Paint from a description" with Realistic Vision
+(`crates/app/src/film/paint.rs`, D25), test-film photos (D26), phone-
+first screens (`ui/theme.slint`: vertical scrolling only, top bar,
+bottom navigation, 48 px touch targets, centred column on tablets).
+Owner's phone: Galaxy A54, 8 GB (D27). Depth movement is estimated,
+not built (D28).
