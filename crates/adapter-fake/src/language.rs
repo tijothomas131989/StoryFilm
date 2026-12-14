@@ -183,6 +183,7 @@ fn direct(input: &Value) -> Value {
                     "move": pick(CameraMove::ALL, k).word(),
                     "framing": pick(Framing::ALL, k).word(),
                 },
+                "seconds": 3 + k % 3,
                 "line": {"speaker": "narrator", "lang": lang, "text": text},
             }));
         }

@@ -3,7 +3,7 @@
 
 use storyfilm_domain::{Character, Language, Project, SetDef, Shot, Source, VideoSettings};
 
-use crate::media::{Audio, DepthMap, DeviceInfo, EncodedClip, EncodedFilm, Frame, Image};
+use crate::media::{Audio, Caption, DepthMap, DeviceInfo, EncodedClip, EncodedFilm, Frame, Image};
 
 /// Something an adapter could not do, in words a person can read.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -88,6 +88,29 @@ pub trait DeviceProbe: Send {
     fn probe(&mut self) -> Result<DeviceInfo, PortError>;
 }
 
+/// Draws caption letters with real text shaping (joined Malayalam and
+/// Hindi letters, conjuncts, line breaks).
+pub trait CaptionPainter: Send {
+    /// White letters with a soft dark outline on a transparent background,
+    /// `font_px` high, wrapped to at most `max_width` pixels, centred.
+    fn paint(
+        &mut self,
+        text: &str,
+        language: Language,
+        max_width: u32,
+        font_px: u32,
+    ) -> Result<Caption, PortError>;
+}
+
+/// The shot before, so a shot can fade in from where it ended.
+#[derive(Clone, Copy, Debug)]
+pub struct PreviousShot<'a> {
+    pub shot: &'a Shot,
+    pub image: &'a Image,
+    pub duration_ms: u32,
+    pub seed: u64,
+}
+
 /// Everything the renderer needs to draw one shot's frames.
 #[derive(Clone, Copy, Debug)]
 pub struct RenderRequest<'a> {
@@ -97,6 +120,10 @@ pub struct RenderRequest<'a> {
     pub duration_ms: u32,
     pub video: VideoSettings,
     pub seed: u64,
+    /// Drawn over the bottom of the frame while the shot runs.
+    pub caption: Option<&'a Caption>,
+    /// None for the first shot.
+    pub previous: Option<PreviousShot<'a>>,
 }
 
 pub trait Renderer: Send {
@@ -159,4 +186,5 @@ pub struct Ports {
     pub depth: Box<dyn DepthModel>,
     pub renderer: Box<dyn Renderer>,
     pub encoder: Box<dyn Encoder>,
+    pub captions: Box<dyn CaptionPainter>,
 }

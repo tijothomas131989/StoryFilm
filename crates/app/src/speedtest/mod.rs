@@ -918,6 +918,7 @@ pub fn fallback_script() -> (StoryBible, ShotScript) {
             movement: CameraMove::SlowPush,
             framing,
         },
+        duration_ms: None,
         line: Some(Line {
             speaker: "narrator".into(),
             lang: LANGUAGE,

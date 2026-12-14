@@ -11,7 +11,9 @@
 //! input gets a `fix` field with the old answer and the problems.
 
 use serde_json::{Value, json};
-use storyfilm_domain::shotscript::{MAX_CAST_PER_SHOT, MAX_LINE_CHARS, MAX_SHOTS};
+use storyfilm_domain::shotscript::{
+    MAX_CAST_PER_SHOT, MAX_LINE_CHARS, MAX_SHOT_SECONDS, MAX_SHOTS, MIN_SHOT_SECONDS,
+};
 use storyfilm_domain::{
     CameraMove, Framing, Issue, Language, Mood, Pose, StagePosition, TimeOfDay, Weather,
 };
@@ -42,11 +44,13 @@ fn instructions(role: Role) -> &'static str {
             "You direct a short narrated picture film. Write the shot script \
              for all scenes. Use only sets and characters from the bible and \
              only words from the allowed lists. Every line is in the given \
-             language. If there is a fix field, correct those problems.\n\
+             language. \"seconds\" is how long a shot stays on screen \
+             (1.5 to 12); give a line enough time to be read aloud. If there \
+             is a fix field, correct those problems.\n\
              Answer with JSON only, version 1: {\"version\": 1, \"shots\": [{\"shot\": 1, \
              \"scene\": 1, \"set\": \"…\", \"time\": \"…\", \"weather\": \"…\", \
              \"cast\": [{\"id\": \"…\", \"pose\": \"…\", \"from\": \"…\", \"mood\": \"…\"}], \
-             \"camera\": {\"move\": \"…\", \"framing\": \"…\"}, \
+             \"camera\": {\"move\": \"…\", \"framing\": \"…\"}, \"seconds\": 4.5, \
              \"line\": {\"speaker\": \"narrator\", \"lang\": \"…\", \"text\": \"…\"}}]}"
         }
     }
@@ -96,6 +100,7 @@ pub fn allowed_words(language: Language) -> Value {
         "max_shots": MAX_SHOTS,
         "max_cast_per_shot": MAX_CAST_PER_SHOT,
         "max_line_chars": MAX_LINE_CHARS,
+        "seconds": [MIN_SHOT_SECONDS, MAX_SHOT_SECONDS],
     })
 }
 

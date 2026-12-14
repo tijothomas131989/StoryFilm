@@ -99,7 +99,11 @@ impl Renderer for FakeRenderer {
             for y in 0..h {
                 let sy = ((top + y as f32 * win_h / h as f32) as u32).min(img.height - 1);
                 let row = (sy * img.width) as usize;
-                let near = 1.0 - f32::from(req.depth.depth[row]) / 255.0;
+                // The depth map may be smaller than the picture (a flat
+                // 1×1 map for picked pictures): scale the row.
+                let d = req.depth;
+                let dy = (u64::from(sy) * u64::from(d.height) / u64::from(img.height)) as usize;
+                let near = 1.0 - f32::from(d.depth[dy * d.width as usize]) / 255.0;
                 let shift = (parallax * near) as i64;
                 let out_row =
                     &mut out[y as usize * w as usize * 3..(y as usize + 1) * w as usize * 3];

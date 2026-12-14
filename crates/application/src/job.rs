@@ -16,16 +16,38 @@ use storyfilm_domain::{
 };
 
 use crate::media::{Audio, DepthMap, EncodedClip, Image};
-use crate::ports::{Model, PaintRequest, PortError, Ports, ProjectStore, RenderRequest, Role};
+use crate::ports::{
+    Model, PaintRequest, PortError, Ports, PreviousShot, ProjectStore, RenderRequest, Role,
+};
 use crate::prompts;
 use crate::stop::StopSignal;
+
+/// How long a shot lasts: the script's length, or longer if its spoken
+/// line (`audio_ms`) needs more time.
+pub fn shot_length(shot: &Shot, audio_ms: u32) -> u32 {
+    let needed = match shot.line {
+        Some(_) => (audio_ms + LINE_PAD_MS).max(MIN_SHOT_MS),
+        None => audio_ms.max(SILENT_SHOT_MS),
+    };
+    needed.max(shot.script_ms())
+}
+
+/// Captions use at most 86% of the frame width.
+pub fn caption_width(frame_width: u32) -> u32 {
+    frame_width * 86 / 100
+}
+
+/// Caption letter size: 4.6% of the frame height (33 px at 720p).
+pub fn caption_font_px(frame_height: u32) -> u32 {
+    (frame_height * 46 / 1000).max(8)
+}
 
 /// How many times a model may answer before the job gives up.
 pub const MAX_MODEL_ATTEMPTS: u32 = 3;
 /// Shortest shot with a spoken line.
 pub const MIN_SHOT_MS: u32 = 2_000;
-/// Length of a shot without a line.
-pub const SILENT_SHOT_MS: u32 = 2_500;
+/// Shortest shot without a line (the script's "seconds" decides).
+pub const SILENT_SHOT_MS: u32 = 1_500;
 /// Quiet time added after each spoken line.
 pub const LINE_PAD_MS: u32 = 600;
 /// Sample rate for the silence of shots without a line.
@@ -527,7 +549,7 @@ impl Runner<'_> {
                         .speak(&line.text, language)
                         .map_err(port(step))?
                 }
-                None => Audio::silence(SILENCE_SAMPLE_RATE, SILENT_SHOT_MS),
+                None => Audio::silence(SILENCE_SAMPLE_RATE, shot.script_ms()),
             };
             if audio.sample_rate == 0 {
                 return Err(JobError::Port {
@@ -541,15 +563,12 @@ impl Runner<'_> {
         if let StepEnd::Stopped = end {
             return Ok(end);
         }
-        // All lines are spoken: now the length of every shot is known.
+        // All lines are spoken: now the length of every shot is known. The
+        // script's length, made longer if the narration needs more time.
         let mut shot_ms = Vec::with_capacity(script.shots.len());
         for shot in &script.shots {
             let audio = self.load_media(step, &keys::audio(shot.shot), Audio::from_bytes)?;
-            let ms = audio.duration_ms();
-            shot_ms.push(match shot.line {
-                Some(_) => (ms + LINE_PAD_MS).max(MIN_SHOT_MS),
-                None => ms.max(SILENT_SHOT_MS),
-            });
+            shot_ms.push(shot_length(shot, audio.duration_ms()));
         }
         let total: u32 = shot_ms.iter().sum();
         if total > MAX_FILM_MS {
@@ -634,13 +653,48 @@ impl Runner<'_> {
         }
         let video = self.project.video;
         let seed = self.project.seed;
+        let language = self.project.language;
         let stop = self.stop.clone();
+        let shots = script.shots.clone();
         self.per_shot(step, &script.shots, |r, shot| {
             let n = shot.shot;
-            let duration_ms = timing.shot_ms[(n - 1) as usize];
+            let index = (n - 1) as usize;
+            let duration_ms = timing.shot_ms[index];
             let image = r.load_media(step, &keys::image(n), Image::from_bytes)?;
             let depth = r.load_media(step, &keys::depth(n), DepthMap::from_bytes)?;
             let audio = r.load_media(step, &keys::audio(n), Audio::from_bytes)?;
+            // The shot before, to fade from (loaded again after a restart).
+            let previous_image = match index.checked_sub(1) {
+                Some(p) => {
+                    Some(r.load_media(step, &keys::image(shots[p].shot), Image::from_bytes)?)
+                }
+                None => None,
+            };
+            let Ports {
+                renderer,
+                encoder,
+                captions,
+                ..
+            } = &mut *r.ports;
+            let caption = match &shot.line {
+                Some(line) if !line.text.trim().is_empty() => Some(
+                    captions
+                        .paint(
+                            &line.text,
+                            language,
+                            caption_width(video.width),
+                            caption_font_px(video.height),
+                        )
+                        .map_err(port(step))?,
+                ),
+                _ => None,
+            };
+            let previous = previous_image.as_ref().map(|image| PreviousShot {
+                shot: &shots[index - 1],
+                image,
+                duration_ms: timing.shot_ms[index - 1],
+                seed: seed.wrapping_add(u64::from(shots[index - 1].shot)),
+            });
             let request = RenderRequest {
                 shot,
                 image: &image,
@@ -648,10 +702,9 @@ impl Runner<'_> {
                 duration_ms,
                 video,
                 seed: seed.wrapping_add(u64::from(n)),
+                caption: caption.as_ref(),
+                previous,
             };
-            let Ports {
-                renderer, encoder, ..
-            } = &mut *r.ports;
             let mut writer = encoder
                 .begin_clip(n, video, duration_ms)
                 .map_err(port(step))?;
@@ -708,5 +761,56 @@ impl Runner<'_> {
             film.frames,
             f64::from(film.duration_ms) / 1000.0
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use storyfilm_domain::{CameraMove, Framing, Language, Line, ShotCamera, TimeOfDay, Weather};
+
+    fn shot(seconds: Option<u32>, line: bool) -> Shot {
+        Shot {
+            shot: 1,
+            scene: 1,
+            set: "x".into(),
+            time: TimeOfDay::Noon,
+            weather: Weather::Clear,
+            cast: Vec::new(),
+            camera: ShotCamera {
+                movement: CameraMove::Still,
+                framing: Framing::Wide,
+            },
+            duration_ms: seconds,
+            line: line.then(|| Line {
+                speaker: "narrator".into(),
+                lang: Language::English,
+                text: "Hi.".into(),
+            }),
+        }
+    }
+
+    #[test]
+    fn script_length_is_kept_unless_the_voice_needs_more() {
+        // The script asks for 6 s; a 2 s line fits.
+        assert_eq!(shot_length(&shot(Some(6_000), true), 2_000), 6_000);
+        // A 7 s line makes the shot longer than the script.
+        assert_eq!(
+            shot_length(&shot(Some(6_000), true), 7_000),
+            7_000 + LINE_PAD_MS
+        );
+        // No seconds in the script: the default.
+        assert_eq!(
+            shot_length(&shot(None, false), 0),
+            storyfilm_domain::shotscript::DEFAULT_SHOT_MS
+        );
+        // A silent shot asking for 1.5 s gets 1.5 s.
+        assert_eq!(shot_length(&shot(Some(1_500), false), 0), 1_500);
+    }
+
+    #[test]
+    fn caption_sizes_at_720p() {
+        assert_eq!(caption_width(1280), 1100);
+        assert_eq!(caption_font_px(720), 33);
     }
 }

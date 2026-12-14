@@ -45,6 +45,15 @@ impl Audio {
     }
 }
 
+/// Caption letters drawn by a text engine: RGBA with straight alpha, rows
+/// top to bottom. Transparent where there are no letters.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Caption {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
 /// One video frame. The renderer reuses one buffer for every frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {

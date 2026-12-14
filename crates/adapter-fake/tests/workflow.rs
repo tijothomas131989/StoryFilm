@@ -9,6 +9,7 @@ use storyfilm_adapter_fake::{
     FakeOptions, FakeWorld, MemoryStore, contact_sheet, fake_ports, png, samples,
 };
 use storyfilm_application::job::{FilmSummary, keys};
+use storyfilm_application::picture_film;
 use storyfilm_application::{
     JobError, JobEvent, JobOutcome, JobQueue, ProjectStore, StopSignal, run_job,
 };
@@ -614,4 +615,162 @@ fn save_outputs(language: Language, store: &MemoryStore, events: &[JobEvent]) {
     assert!(result.is_ok());
     let sheet = contact_sheet(&film_bytes(&big, "big")).expect("storyboard");
     std::fs::write(dir.join("storyboard.png"), png::encode(&sheet)).unwrap();
+}
+
+/// Three picked pictures of different sizes, like a gallery gives.
+fn picked_pictures() -> Vec<storyfilm_application::media::Image> {
+    [(80, 50), (40, 60), (64, 36)]
+        .iter()
+        .enumerate()
+        .map(|(i, &(w, h))| storyfilm_application::media::Image {
+            width: w,
+            height: h,
+            rgb: (0..w * h * 3)
+                .map(|p| ((p as usize * 7 + i * 50) % 251) as u8)
+                .collect(),
+        })
+        .collect()
+}
+
+fn picked_shots() -> Vec<picture_film::PictureShot> {
+    use storyfilm_domain::{CameraMove, TimeOfDay, Weather};
+    vec![
+        picture_film::PictureShot {
+            camera: CameraMove::SlowPush,
+            weather: Weather::Rain,
+            time: TimeOfDay::Evening,
+            ms: 2_000,
+            caption: "അമ്മു മഴയത്ത് ഓടി.".into(),
+        },
+        picture_film::PictureShot {
+            camera: CameraMove::PanLeft,
+            weather: Weather::Fog,
+            time: TimeOfDay::Dawn,
+            ms: 1_500,
+            caption: String::new(),
+        },
+        picture_film::PictureShot {
+            camera: CameraMove::Drift,
+            weather: Weather::Clear,
+            time: TimeOfDay::Night,
+            ms: 3_000,
+            caption: "Home at last.".into(),
+        },
+    ]
+}
+
+fn picture_project(store: &mut MemoryStore) {
+    let script = picture_film::script(Language::Malayalam, &picked_shots());
+    picture_film::prepare(
+        store,
+        "pics",
+        "Picked pictures",
+        Language::Malayalam,
+        SMALL,
+        &script,
+        &picked_pictures(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn picked_pictures_make_a_film_with_script_lengths() {
+    let mut store = MemoryStore::new();
+    let world = FakeWorld::new();
+    picture_project(&mut store);
+    let (result, events) = run(
+        "pics",
+        &mut store,
+        &world,
+        FakeOptions::default(),
+        &StopSignal::new(),
+        |_| {},
+    );
+    let Ok(JobOutcome::Finished(summary)) = result else {
+        panic!("{result:?}");
+    };
+    assert_eq!(summary.shots, 3);
+    // Shot length comes from the script: 2 + 1.5 + 3 s at 10 fps.
+    assert_eq!(summary.duration_ms, 6_500);
+    assert_eq!(summary.frames, 20 + 15 + 30);
+    // No AI model was used, and only rendering and joining ran.
+    assert_eq!(world.max_loaded(), 0, "{:?}", world.calls());
+    assert_eq!(
+        started_steps(&events),
+        vec![Step::RenderClips, Step::JoinVideo]
+    );
+    // Captions were painted only for shots that have one.
+    assert_eq!(world.count("caption.paint"), 2);
+    assert!(!film_bytes(&store, "pics").is_empty());
+}
+
+#[test]
+fn picture_film_stopped_while_rendering_resumes_to_the_same_film() {
+    let mut clean = MemoryStore::new();
+    picture_project(&mut clean);
+    let (result, _) = run(
+        "pics",
+        &mut clean,
+        &FakeWorld::new(),
+        FakeOptions::default(),
+        &StopSignal::new(),
+        |_| {},
+    );
+    assert!(matches!(result, Ok(JobOutcome::Finished(_))));
+
+    let mut store = MemoryStore::new();
+    picture_project(&mut store);
+    let stop = StopSignal::new();
+    let options = FakeOptions {
+        stop_while_rendering: Some((2, 5, stop.clone())),
+        ..FakeOptions::default()
+    };
+    let (result, _) = run(
+        "pics",
+        &mut store,
+        &FakeWorld::new(),
+        options,
+        &stop,
+        |_| {},
+    );
+    assert!(matches!(result, Ok(JobOutcome::Stopped { .. })), "{result:?}");
+    // Shot 1 is saved; shot 2 is not.
+    assert!(store.get("pics", &keys::clip(1)).unwrap().is_some());
+    assert!(store.get("pics", &keys::clip(2)).unwrap().is_none());
+
+    let world = FakeWorld::new();
+    let (result, _) = run(
+        "pics",
+        &mut store,
+        &world,
+        FakeOptions::default(),
+        &StopSignal::new(),
+        |_| {},
+    );
+    assert!(matches!(result, Ok(JobOutcome::Finished(_))));
+    assert_eq!(world.count("render.shot 1"), 0);
+    assert_eq!(film_bytes(&store, "pics"), film_bytes(&clean, "pics"));
+}
+
+#[test]
+fn picture_film_refuses_bad_input_in_plain_words() {
+    let mut store = MemoryStore::new();
+    let shots = picked_shots();
+    let script = picture_film::script(Language::English, &shots);
+    let pictures = picked_pictures();
+    let prepare = |store: &mut MemoryStore, script, pictures: &[_]| {
+        picture_film::prepare(store, "x", "x", Language::English, SMALL, script, pictures)
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(prepare(&mut store, &script, &pictures[..2]).contains("one shot for each picture"));
+    assert!(prepare(&mut store, &script, &[]).contains("pick 1 to 12 pictures"));
+    let mut short = shots.clone();
+    short[0].ms = 500;
+    let short = picture_film::script(Language::English, &short);
+    assert!(prepare(&mut store, &short, &pictures).contains("1.5 to 12 seconds"));
+    let mut broken = pictures.clone();
+    broken[1].rgb.pop();
+    assert!(prepare(&mut store, &script, &broken).contains("damaged"));
+    assert!(store.load_project("x").unwrap().is_none());
 }

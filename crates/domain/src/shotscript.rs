@@ -11,7 +11,7 @@
 //!   {"shot": 1, "scene": 1, "set": "village_road", "time": "evening",
 //!    "weather": "rain",
 //!    "cast": [{"id": "ammu", "pose": "walk", "from": "left", "mood": "worried"}],
-//!    "camera": {"move": "slow_push", "framing": "wide"},
+//!    "camera": {"move": "slow_push", "framing": "wide"}, "seconds": 4.5,
 //!    "line": {"speaker": "narrator", "lang": "ml", "text": "…"}}
 //! ]}
 //! ```
@@ -33,6 +33,11 @@ pub const MAX_CAST_PER_SHOT: usize = 4;
 pub const MAX_LINE_CHARS: usize = 280;
 /// Speaker id for the storyteller's voice.
 pub const NARRATOR: &str = "narrator";
+/// Shortest and longest shot the director may ask for ("seconds").
+pub const MIN_SHOT_SECONDS: f64 = 1.5;
+pub const MAX_SHOT_SECONDS: f64 = 12.0;
+/// Shot length when the script gives none.
+pub const DEFAULT_SHOT_MS: u32 = 4_000;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -55,9 +60,50 @@ pub struct Shot {
     #[serde(default)]
     pub cast: Vec<CastInShot>,
     pub camera: ShotCamera,
+    /// How long the shot lasts, in milliseconds; "seconds" in the JSON
+    /// (like 4.5). Narration may make a shot longer, never shorter. None:
+    /// [`DEFAULT_SHOT_MS`].
+    #[serde(
+        default,
+        rename = "seconds",
+        with = "seconds_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub duration_ms: Option<u32>,
     /// What is said over this shot. A shot without a line is silent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<Line>,
+}
+
+impl Shot {
+    /// How long the shot lasts by the script (before narration).
+    pub fn script_ms(&self) -> u32 {
+        self.duration_ms.unwrap_or(DEFAULT_SHOT_MS)
+    }
+}
+
+/// "seconds": 4.5 in the JSON, 4500 milliseconds in Rust.
+mod seconds_field {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(ms: &Option<u32>, s: S) -> Result<S::Ok, S::Error> {
+        match ms {
+            Some(ms) => s.serialize_f64(f64::from(*ms) / 1000.0),
+            None => s.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
+        let Some(secs) = Option::<f64>::deserialize(d)? else {
+            return Ok(None);
+        };
+        if !secs.is_finite() || !(0.0..=3600.0).contains(&secs) {
+            return Err(serde::de::Error::custom(
+                "seconds must be a number like 4.5",
+            ));
+        }
+        Ok(Some((secs * 1000.0).round() as u32))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -309,6 +355,16 @@ impl ShotScript {
                     ));
                 }
             }
+            if let Some(ms) = shot.duration_ms {
+                let secs = f64::from(ms) / 1000.0;
+                if !(MIN_SHOT_SECONDS..=MAX_SHOT_SECONDS).contains(&secs) {
+                    issues.push(Issue::in_shot(
+                        n,
+                        "seconds",
+                        format!("must be {MIN_SHOT_SECONDS} to {MAX_SHOT_SECONDS} (now {secs})"),
+                    ));
+                }
+            }
             if let Some(line) = &shot.line {
                 if line.speaker != NARRATOR && ctx.bible.character(&line.speaker).is_none() {
                     issues.push(Issue::in_shot(
@@ -384,7 +440,7 @@ mod tests {
     const GOOD: &str = r#"{"version": 1, "shots": [
       {"shot": 1, "scene": 1, "set": "village_road", "time": "evening", "weather": "rain",
        "cast": [{"id": "ammu", "pose": "walk", "from": "left", "mood": "worried"}],
-       "camera": {"move": "slow_push", "framing": "wide"},
+       "camera": {"move": "slow_push", "framing": "wide"}, "seconds": 4.5,
        "line": {"speaker": "narrator", "lang": "ml", "text": "മഴ പെയ്യുന്നുണ്ടായിരുന്നു."}},
       {"shot": 2, "scene": 2, "set": "village_road", "time": "night", "weather": "clear",
        "camera": {"move": "still", "framing": "close"}}
@@ -405,6 +461,25 @@ mod tests {
         assert_eq!(s.shots[0].cast[0].from, StagePosition::Left);
         assert!(s.shots[1].cast.is_empty());
         assert!(s.shots[1].line.is_none());
+        // Shot length: 4.5 s from the script, the default without one.
+        assert_eq!(s.shots[0].duration_ms, Some(4500));
+        assert_eq!(s.shots[0].script_ms(), 4500);
+        assert_eq!(s.shots[1].script_ms(), DEFAULT_SHOT_MS);
+        assert!(s.to_json_pretty().contains("\"seconds\": 4.5"));
+    }
+
+    #[test]
+    fn shot_length_must_be_sensible() {
+        let b = bible();
+        let e =
+            ShotScript::parse(&with("\"seconds\": 4.5", "\"seconds\": 30"), &ctx(&b)).unwrap_err();
+        assert!(e.to_string().contains("seconds: must be 1.5 to 12"), "{e}");
+        let e =
+            ShotScript::parse(&with("\"seconds\": 4.5", "\"seconds\": -2"), &ctx(&b)).unwrap_err();
+        assert!(e.to_string().contains("seconds must be a number"), "{e}");
+        let e = ShotScript::parse(&with("\"seconds\": 4.5", "\"seconds\": \"long\""), &ctx(&b))
+            .unwrap_err();
+        assert!(e.to_string().contains("shots[0].seconds"), "{e}");
     }
 
     #[test]
