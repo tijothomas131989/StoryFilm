@@ -1,0 +1,199 @@
+//! The picture engine (stable-diffusion.cpp), through `libsf_image.so`.
+
+use std::ffi::{c_char, c_void};
+use std::fmt::Write as _;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use libloading::Library;
+
+use crate::ffi::{self, err_buffer, err_text};
+use crate::{EngineError, IMAGE_LIBRARY, Result};
+
+type VersionFn = unsafe extern "C" fn() -> *const c_char;
+type CreateFn = unsafe extern "C" fn(*const c_char, *mut c_char, usize) -> *mut c_void;
+type ProgressCb = unsafe extern "C" fn(i32, i32, *mut c_void) -> bool;
+type GenerateFn = unsafe extern "C" fn(
+    *mut c_void,
+    *const c_char,
+    *mut u8,
+    usize,
+    *mut i32,
+    *mut i32,
+    Option<ProgressCb>,
+    *mut c_void,
+    *mut c_char,
+    usize,
+) -> i32;
+type FreeFn = unsafe extern "C" fn(*mut c_void);
+
+/// Options in the engine's "type:key=value" line format. Keys are
+/// stable-diffusion.cpp C API keys.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ImageOptions {
+    text: String,
+}
+
+impl ImageOptions {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn line(mut self, kind: char, key: &str, value: &str) -> Self {
+        debug_assert!(!key.contains(['\n', '=', ':']));
+        let value = value.replace('\n', " ");
+        let _ = writeln!(self.text, "{kind}:{key}={value}");
+        self
+    }
+
+    pub fn text(self, key: &str, value: &str) -> Self {
+        self.line('s', key, value)
+    }
+    pub fn int(self, key: &str, value: i64) -> Self {
+        self.line('i', key, &value.to_string())
+    }
+    pub fn number(self, key: &str, value: f64) -> Self {
+        self.line('f', key, &value.to_string())
+    }
+    pub fn flag(self, key: &str, value: bool) -> Self {
+        self.line('b', key, if value { "1" } else { "0" })
+    }
+    pub fn lora(self, path: &str, strength: f32) -> Self {
+        self.line('l', "loras", &format!("{path}|{strength}"))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.text
+    }
+}
+
+/// An RGB picture, rows top to bottom.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub rgb: Vec<u8>,
+}
+
+/// The engine's name and version. Loads the library briefly.
+pub fn version() -> Result<String> {
+    let lib = ffi::open(IMAGE_LIBRARY)?;
+    let f: VersionFn = ffi::symbol(&lib, b"sf_image_version\0")?;
+    // SAFETY: no arguments; returns a static string.
+    Ok(ffi::static_text(unsafe { f() }))
+}
+
+/// A picture engine set up for one model. Model files load on the first
+/// picture. Dropping it frees the memory.
+pub struct ImageEngine {
+    handle: *mut c_void,
+    generate: GenerateFn,
+    free: FreeFn,
+    _lib: Library,
+}
+
+// SAFETY: used through `&mut self` only, one thread at a time.
+unsafe impl Send for ImageEngine {}
+
+struct Progress<'a> {
+    on_step: &'a mut dyn FnMut(u32, u32) -> bool,
+}
+
+unsafe extern "C" fn on_progress(step: i32, total: i32, user: *mut c_void) -> bool {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: `user` is the `Progress` passed to sf_image_generate,
+        // alive for the whole call.
+        let p = unsafe { &mut *user.cast::<Progress<'_>>() };
+        (p.on_step)(step.max(0) as u32, total.max(0) as u32)
+    }))
+    .unwrap_or(false)
+}
+
+impl ImageEngine {
+    pub fn create(options: &ImageOptions) -> Result<Self> {
+        let lib = ffi::open(IMAGE_LIBRARY)?;
+        let create: CreateFn = ffi::symbol(&lib, b"sf_image_create\0")?;
+        let generate: GenerateFn = ffi::symbol(&lib, b"sf_image_generate\0")?;
+        let free: FreeFn = ffi::symbol(&lib, b"sf_image_free\0")?;
+        let opts = ffi::c_string("options", options.as_str())?;
+        let mut err = err_buffer();
+        // SAFETY: valid C string and error buffer.
+        let handle = unsafe { create(opts.as_ptr(), err.as_mut_ptr(), err.len()) };
+        if handle.is_null() {
+            return Err(EngineError(err_text(&err)));
+        }
+        Ok(Self {
+            handle,
+            generate,
+            free,
+            _lib: lib,
+        })
+    }
+
+    /// Paints one picture. `on_step(done, total)` runs after each sampling
+    /// step; return false to cancel (then the result is `Ok(None)`).
+    pub fn generate(
+        &mut self,
+        options: &ImageOptions,
+        max_width: u32,
+        max_height: u32,
+        on_step: &mut dyn FnMut(u32, u32) -> bool,
+    ) -> Result<Option<Picture>> {
+        let opts = ffi::c_string("options", options.as_str())?;
+        let cap = (max_width as usize) * (max_height as usize) * 3;
+        let mut rgb = vec![0u8; cap];
+        let (mut w, mut h) = (0i32, 0i32);
+        let mut progress = Progress { on_step };
+        let mut err = err_buffer();
+        // SAFETY: handle is live; the buffer holds `cap` bytes; `progress`
+        // outlives the call.
+        let code = unsafe {
+            (self.generate)(
+                self.handle,
+                opts.as_ptr(),
+                rgb.as_mut_ptr(),
+                cap,
+                &raw mut w,
+                &raw mut h,
+                Some(on_progress),
+                std::ptr::from_mut(&mut progress).cast(),
+                err.as_mut_ptr(),
+                err.len(),
+            )
+        };
+        match code {
+            0 => {
+                let (width, height) = (w.max(0) as u32, h.max(0) as u32);
+                rgb.truncate((width as usize) * (height as usize) * 3);
+                Ok(Some(Picture { width, height, rgb }))
+            }
+            1 => Ok(None),
+            _ => Err(EngineError(err_text(&err))),
+        }
+    }
+}
+
+impl Drop for ImageEngine {
+    fn drop(&mut self) {
+        // SAFETY: handle came from sf_image_create and is freed once.
+        unsafe { (self.free)(self.handle) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ImageOptions;
+
+    #[test]
+    fn option_lines() {
+        let o = ImageOptions::new()
+            .text("prompt", "a kite\nover a river")
+            .int("width", 768)
+            .number("sample.guidance.txt_cfg", 1.5)
+            .flag("enable_mmap", true)
+            .lora("/m/lcm.safetensors", 1.0);
+        assert_eq!(
+            o.as_str(),
+            "s:prompt=a kite over a river\ni:width=768\nf:sample.guidance.txt_cfg=1.5\nb:enable_mmap=1\nl:loras=/m/lcm.safetensors|1\n"
+        );
+    }
+}
