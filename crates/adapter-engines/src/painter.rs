@@ -191,23 +191,50 @@ impl Model for SdImageModel {
     }
 }
 
-impl ImageModel for SdImageModel {
-    fn paint(&mut self, r: &PaintRequest) -> Result<Image, PortError> {
+/// Words added to a description typed by the person: Realistic Vision
+/// gives its most natural, photo-like pictures with these.
+const DESCRIPTION_STYLE: &str =
+    "natural light, 35mm photograph, film grain, highly detailed, sharp focus";
+const DESCRIPTION_NEGATIVE: &str = "cartoon, anime, drawing, painting, illustration, 3d render, \
+                                    cgi, video game, text, letters, watermark, logo, frame, \
+                                    blurry, lowres, oversaturated, deformed, extra fingers, \
+                                    extra limbs";
+
+/// Longest description, in characters. The picture model reads about 75
+/// words; more would be cut off silently.
+pub const MAX_DESCRIPTION: usize = 400;
+
+/// The picture prompt for a scene described in English by the person.
+pub fn description_prompt(description: &str) -> String {
+    let d = description.split_whitespace().collect::<Vec<_>>().join(" ");
+    let d = d.trim_end_matches(['.', ',', ';', ' ']);
+    format!("RAW photo, {d}, {DESCRIPTION_STYLE}")
+}
+
+impl SdImageModel {
+    /// Paints `prompt` as it is. `shot` is only for the log.
+    fn generate(
+        &mut self,
+        prompt: String,
+        negative: &str,
+        (width, height): (u32, u32),
+        seed: u64,
+        shot: u32,
+    ) -> Result<Image, PortError> {
         let engine = self
             .engine
             .as_mut()
             .ok_or_else(|| PortError::new("the picture model is not loaded"))?;
-        let prompt = picture_prompt(r);
         let mut o = ImageOptions::new()
             .text("prompt", &prompt)
-            .int("width", i64::from(r.width))
-            .int("height", i64::from(r.height))
-            .int("seed", (r.seed & 0x7fff_ffff) as i64)
+            .int("width", i64::from(width))
+            .int("height", i64::from(height))
+            .int("seed", (seed & 0x7fff_ffff) as i64)
             .int("sample.steps", i64::from(self.setup.steps))
             .text("sample.method", self.setup.sampler)
             .number("sample.guidance.txt_cfg", f64::from(self.setup.cfg));
         if self.setup.cfg > 1.0 {
-            o = o.text("negative_prompt", NEGATIVE);
+            o = o.text("negative_prompt", negative);
         }
         if let Some(lora) = &self.files.lora {
             o = o.lora(&lora.to_string_lossy(), 1.0);
@@ -231,13 +258,13 @@ impl ImageModel for SdImageModel {
             !stop.is_requested()
         };
         let picture = engine
-            .generate(&o, r.width, r.height, &mut on_progress)
+            .generate(&o, width, height, &mut on_progress)
             .map_err(|e| PortError::new(format!("the picture model failed: {e}")))?
             .ok_or_else(|| PortError::new("stopped"))?;
         let total_ms = started.elapsed().as_millis() as u64;
         if let Ok(mut log) = self.log.lock() {
             log.pictures.push(PaintRecord {
-                shot: r.shot.shot,
+                shot,
                 prompt,
                 first_step_ms,
                 total_ms,
@@ -249,5 +276,48 @@ impl ImageModel for SdImageModel {
             height: picture.height,
             rgb: picture.rgb,
         })
+    }
+
+    /// Paints a scene the person described in English. The log's last
+    /// record holds the prompt and times.
+    pub fn paint_description(
+        &mut self,
+        description: &str,
+        width: u32,
+        height: u32,
+        seed: u64,
+    ) -> Result<Image, PortError> {
+        self.generate(
+            description_prompt(description),
+            DESCRIPTION_NEGATIVE,
+            (width, height),
+            seed,
+            0,
+        )
+    }
+}
+
+impl ImageModel for SdImageModel {
+    fn paint(&mut self, r: &PaintRequest) -> Result<Image, PortError> {
+        self.generate(
+            picture_prompt(r),
+            NEGATIVE,
+            (r.width, r.height),
+            r.seed,
+            r.shot.shot,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn descriptions_become_photo_prompts() {
+        assert_eq!(
+            description_prompt("  A river at dusk,\n with a boat.  "),
+            format!("RAW photo, A river at dusk, with a boat, {DESCRIPTION_STYLE}")
+        );
     }
 }
