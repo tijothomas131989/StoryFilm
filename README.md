@@ -3,16 +3,24 @@
 StoryFilm turns a chapter (text or PDF) into a short narrated picture film,
 on an Android phone, offline. It is written in Rust.
 
-**Today it is a test build.** There is no AI yet. Fake models stand in for
-the real ones, so the whole job (read, direct, narrate, paint, render, join)
-can be tested end to end. The app has one screen: press **Run** to make a
-test film from a sample story in Malayalam, Hindi or English, and watch
-every step.
+**Today it is a test build (stage 1: speed test).** It has two tabs:
+
+- **Speed test** runs real AI models on your phone: it downloads them,
+  lets two director models write a shot script for the Malayalam sample
+  story, and lets two picture models paint three shots. It measures speed,
+  memory and heat, shows the shot scripts and pictures, and has a **Copy
+  results** button.
+- **Test film** makes a film from a sample story with fake models, to test
+  every step of the film job.
+
+Stories never leave the phone. The internet is used only to download
+models (from Hugging Face). See `docs/DECISIONS.md` D15.
 
 ## Install the test app on your phone
 
 You need a free GitHub account and an Android phone with a 64-bit (arm64)
-chip. Almost every phone from the last few years has one.
+chip and Android 9 or newer. Almost every phone from the last few years
+has both.
 
 1. On your phone, open **github.com/tijothomas131989/StoryFilm** in your
    browser (Chrome works) and sign in.
@@ -41,6 +49,21 @@ with the reason. Tap **Copy**, then paste it into a chat or a GitHub issue.
 It works even when the app's main engine cannot load at all.
 
 ## What to try in the app
+
+**Speed test tab**
+
+1. Check the phone card: model, chip, RAM, free storage.
+2. Tick the models to test. Each shows its download size; the line under
+   the list says how much will download and if it fits.
+3. Use Wi-Fi and plug in the charger. Tap **Run**. Keep the app open (the
+   screen stays on). Downloads are about 10 GB the first time; the tests
+   then take a while.
+4. If you stop it or close the app, tap **Run** again later: it carries on.
+   Downloaded parts are kept.
+5. When it is done, open **Show shot script** under each director and look
+   at the pictures. Tap **Copy results** and paste them to Claude.
+
+**Test film tab**
 
 1. Pick a language and tap **Run**. Each step turns yellow while working,
    then green. When it is done, you see a storyboard with one picture per
@@ -74,8 +97,11 @@ Everything builds in the cloud with GitHub Actions
 
 1. format check, clippy and all tests (`cargo test --workspace`)
 2. the Rust library for arm64 with the Android NDK r30 (16 KB pages)
-3. the APK with Gradle, then checks it has 16 KB alignment and no
-   internet permission
+3. the two AI engine libraries (llama.cpp and stable-diffusion.cpp) for
+   arm64, checked for missing symbols and network functions
+4. the APK with Gradle, then checks it has 16 KB alignment and no
+   permission except INTERNET, and that only the downloader uses the
+   network (`ci/check-network-rule.py`)
 
 | Folder | What is in it |
 | --- | --- |
@@ -83,8 +109,10 @@ Everything builds in the cloud with GitHub Actions
 | `crates/application` | The film job, the job queue, prompts, and the port traits. |
 | `crates/adapter-fake` | A fake adapter for every port, and the workflow tests. |
 | `crates/adapter-fs` | Saves projects on the phone, one folder per project. |
-| `crates/app` | The Slint screen and the Android entry point. |
-| `android/` | Thin Kotlin shell and Gradle build. |
+| `crates/adapter-engines` | The real language and picture models, through the engine libraries. |
+| `crates/app` | The Slint screens, the speed test and the Android entry point. |
+| `native/` | Small C APIs around llama.cpp and stable-diffusion.cpp (fetched at build time, pinned). |
+| `android/` | Kotlin shell: the bridge to Android (phone facts, heat, copy, downloads) and Gradle build. |
 | `docs/` | Decisions and the licence register. |
 
 ## Credits
