@@ -7,7 +7,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use libloading::Library;
 
 use crate::ffi::{self, err_buffer, err_text};
-use crate::{EngineError, IMAGE_LIBRARY, Result};
+use std::path::Path;
+
+use crate::{EngineError, FdCounts, IMAGE_LIBRARY, Result};
 
 type VersionFn = unsafe extern "C" fn() -> *const c_char;
 type CreateFn = unsafe extern "C" fn(*const c_char, *mut c_char, usize) -> *mut c_void;
@@ -25,6 +27,7 @@ type GenerateFn = unsafe extern "C" fn(
     usize,
 ) -> i32;
 type FreeFn = unsafe extern "C" fn(*mut c_void);
+type ReadCheckFn = unsafe extern "C" fn(*const c_char, *const c_char, *mut c_char, usize) -> i32;
 
 /// Options in the engine's "type:key=value" line format. Keys are
 /// stable-diffusion.cpp C API keys.
@@ -80,6 +83,24 @@ pub fn version() -> Result<String> {
     let f: VersionFn = ffi::symbol(&lib, b"sf_image_version\0")?;
     // SAFETY: no arguments; returns a static string.
     Ok(ffi::static_text(unsafe { f() }))
+}
+
+/// Checks that the engine can read the model file at `path` the way it
+/// does when painting: every tensor through its own reader (into a
+/// converted copy at `scratch`, deleted afterwards) and the file mapped
+/// into memory. Returns how `/proc/self/fd` paths were opened.
+pub fn read_check(path: &Path, scratch: &Path) -> Result<FdCounts> {
+    let lib = ffi::open(IMAGE_LIBRARY)?;
+    let check: ReadCheckFn = ffi::symbol(&lib, b"sf_image_read_check\0")?;
+    let p = ffi::c_string("model path", &path.to_string_lossy())?;
+    let s = ffi::c_string("scratch path", &scratch.to_string_lossy())?;
+    let mut err = err_buffer();
+    // SAFETY: valid C strings and an error buffer of the stated length.
+    let code = unsafe { check(p.as_ptr(), s.as_ptr(), err.as_mut_ptr(), err.len()) };
+    if code != 0 {
+        return Err(EngineError(err_text(&err)));
+    }
+    Ok(FdCounts::read(&lib, "sf_image"))
 }
 
 /// A picture engine set up for one model. Model files load on the first
@@ -143,6 +164,11 @@ impl ImageEngine {
             free,
             _lib: lib,
         })
+    }
+
+    /// How picked model files were opened (see [`FdCounts`]).
+    pub fn fd_counts(&self) -> FdCounts {
+        FdCounts::read(&self._lib, "sf_image")
     }
 
     /// Paints one picture. `on_progress(stage, done, total)` runs as the

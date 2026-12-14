@@ -39,6 +39,19 @@ int32_t sf_image_generate(sf_image* img, const char* options, uint8_t* rgb, size
 
 void sf_image_free(sf_image* img);
 
+// Checks that the engine can read the model file at path (a picked file is
+// "/proc/self/fd/N"): reads every tensor with stable-diffusion.cpp's own
+// reader (several threads) into a converted copy at scratch_path, deleted
+// afterwards, and maps the file into memory as painting does.
+// Returns 0 when all worked, -1 otherwise (see err).
+int32_t sf_image_read_check(const char* path, const char* scratch_path, char* err, size_t err_len);
+
+// How "/proc/self/fd/N" paths were opened (see native/common/sf_fd_path.c):
+// read through the open file because Android refused to open them again,
+// or opened again directly.
+int32_t sf_image_fd_fallbacks(void);
+int32_t sf_image_fd_reopened(void);
+
 #ifdef __cplusplus
 }
 #endif

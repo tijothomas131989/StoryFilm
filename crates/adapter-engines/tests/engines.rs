@@ -109,3 +109,76 @@ fn small_model_answers_in_json() {
     assert!(stopped.stopped);
     assert_eq!(stopped.stats.generated_tokens, 0);
 }
+
+/// A small safetensors file: a few F32 tensors with picture-model names.
+fn tiny_safetensors() -> Vec<u8> {
+    let tensors = [
+        ("first_stage_model.decoder.conv_in.weight", 64usize),
+        ("first_stage_model.decoder.conv_in.bias", 8),
+        ("model.diffusion_model.out.2.weight", 4096),
+    ];
+    let mut header = String::from("{");
+    let mut data = Vec::new();
+    for (i, (name, n)) in tensors.iter().enumerate() {
+        let start = data.len();
+        for k in 0..*n {
+            data.extend_from_slice(&((k as f32) * 0.25 - 1.0).to_le_bytes());
+        }
+        if i > 0 {
+            header.push(',');
+        }
+        header.push_str(&format!(
+            r#""{name}":{{"dtype":"F32","shape":[{n}],"data_offsets":[{start},{}]}}"#,
+            data.len()
+        ));
+    }
+    header.push('}');
+    while header.len() % 8 != 0 {
+        header.push(' ');
+    }
+    let mut out = (header.len() as u64).to_le_bytes().to_vec();
+    out.extend_from_slice(header.as_bytes());
+    out.extend_from_slice(&data);
+    out
+}
+
+/// Model files the person picks reach the engines as "/proc/self/fd/N".
+/// (On the build machine Linux opens that path again; on the phone the
+/// engines may read through the open file instead: see sf_fd_path.c.)
+#[test]
+fn engines_read_files_through_fd_paths() {
+    if !engines_available() {
+        return;
+    }
+    use std::os::fd::AsRawFd;
+    let dir = std::env::temp_dir().join(format!("sf-fdpath-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("tiny.safetensors");
+    std::fs::write(&file, tiny_safetensors()).unwrap();
+    let open = std::fs::File::open(&file).unwrap();
+    let fd_path = std::path::PathBuf::from(format!("/proc/self/fd/{}", open.as_raw_fd()));
+    let counts = image::read_check(&fd_path, &dir.join("scratch.gguf")).unwrap();
+    assert_eq!(
+        counts.fallbacks, 0,
+        "the build machine opens fd paths again"
+    );
+    assert!(
+        !dir.join("scratch.gguf").exists(),
+        "the scratch copy is deleted"
+    );
+
+    // A damaged file is an error, not a crash.
+    std::fs::write(dir.join("bad.safetensors"), b"not a model").unwrap();
+    let bad = std::fs::File::open(dir.join("bad.safetensors")).unwrap();
+    let bad_path = std::path::PathBuf::from(format!("/proc/self/fd/{}", bad.as_raw_fd()));
+    let e = image::read_check(&bad_path, &dir.join("scratch2.gguf")).unwrap_err();
+    assert!(e.0.contains("could not read"), "{e}");
+
+    if let Some(m) = std::env::var_os("STORYFILM_TEST_LLM") {
+        let model = std::fs::File::open(m).unwrap();
+        let path = std::path::PathBuf::from(format!("/proc/self/fd/{}", model.as_raw_fd()));
+        let llm = Llm::load(&path, 256, 2).unwrap();
+        assert_eq!(llm.fd_counts().fallbacks, 0);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

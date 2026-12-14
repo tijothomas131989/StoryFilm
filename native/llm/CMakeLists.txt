@@ -32,6 +32,8 @@ add_subdirectory("${SF_THIRD_PARTY}/llama.cpp" llama EXCLUDE_FROM_ALL)
 add_library(sf_llm SHARED sf_llm.cpp)
 target_compile_definitions(sf_llm PRIVATE SF_LLAMA_LABEL="${SF_LLAMA_LABEL}")
 target_link_libraries(sf_llm PRIVATE llama)
+include("${CMAKE_CURRENT_LIST_DIR}/../common/fd_path.cmake")
+sf_add_fd_path(sf_llm)
 target_link_options(sf_llm PRIVATE
     "-Wl,--version-script=${CMAKE_CURRENT_LIST_DIR}/exports.map"
     "-Wl,--no-undefined")

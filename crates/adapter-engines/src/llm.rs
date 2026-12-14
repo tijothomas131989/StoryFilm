@@ -8,7 +8,7 @@ use std::ptr;
 use libloading::Library;
 
 use crate::ffi::{self, err_buffer, err_text};
-use crate::{EngineError, LLM_LIBRARY, Result};
+use crate::{EngineError, FdCounts, LLM_LIBRARY, Result};
 
 /// Timings of one answer. Same layout as `sf_llm_stats`.
 #[repr(C)]
@@ -154,6 +154,11 @@ impl Llm {
             free,
             _lib: lib,
         })
+    }
+
+    /// How picked model files were opened (see [`FdCounts`]).
+    pub fn fd_counts(&self) -> FdCounts {
+        FdCounts::read(&self._lib, "sf_llm")
     }
 
     /// Answers a formatted prompt. `grammar` (GBNF, root rule `root`) forces

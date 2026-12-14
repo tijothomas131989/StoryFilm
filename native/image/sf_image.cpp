@@ -1,6 +1,8 @@
 // StoryFilm picture engine. See sf_image.h.
 #include "sf_image.h"
 
+#include <cerrno>
+#include <exception>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -9,7 +11,13 @@
 #include <string>
 #include <vector>
 
+#include "sf_fd_path.h"
 #include "stable-diffusion.h"
+
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #ifdef __ANDROID__
 #include <android/log.h>
@@ -252,4 +260,83 @@ extern "C" void sf_image_free(sf_image* img) {
     if (!img) return;
     if (img->ctx) sd_ctx_free(img->ctx);
     delete img;
+}
+
+extern "C" int32_t sf_image_fd_fallbacks(void) { return sf_fd_path_fallbacks(); }
+extern "C" int32_t sf_image_fd_reopened(void) { return sf_fd_path_reopened(); }
+
+namespace {
+
+// Maps the file (open + fstat + mmap, as stable-diffusion.cpp does) and
+// compares its first and last bytes with what stdio reads.
+bool mapped_matches_read(const char* path, char* err, size_t err_len) {
+    const int fd = open(path, O_RDONLY);
+    if (fd < 0) {
+        set_err(err, err_len, "open failed: %s", strerror(errno));
+        return false;
+    }
+    struct stat st {};
+    if (fstat(fd, &st) != 0 || st.st_size <= 0) {
+        set_err(err, err_len, "fstat failed: %s", strerror(errno));
+        close(fd);
+        return false;
+    }
+    const size_t size = (size_t) st.st_size;
+    void* map = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+    close(fd);
+    if (map == MAP_FAILED) {
+        set_err(err, err_len, "mmap failed: %s", strerror(errno));
+        return false;
+    }
+    bool ok = false;
+    FILE* f = fopen(path, "rb");
+    if (!f) {
+        set_err(err, err_len, "fopen failed: %s", strerror(errno));
+    } else {
+        const size_t n = size < 4096 ? size : 4096;
+        std::vector<uint8_t> head(n), tail(n);
+        const bool read = fread(head.data(), 1, n, f) == n && fseeko(f, (off_t) (size - n), SEEK_SET) == 0 &&
+                          fread(tail.data(), 1, n, f) == n;
+        const auto* m = static_cast<const uint8_t*>(map);
+        if (!read) {
+            set_err(err, err_len, "reading with stdio failed");
+        } else if (memcmp(head.data(), m, n) != 0 || memcmp(tail.data(), m + size - n, n) != 0) {
+            set_err(err, err_len, "the mapped file differs from the file read");
+        } else {
+            ok = true;
+        }
+        fclose(f);
+    }
+    munmap(map, size);
+    return ok;
+}
+
+}  // namespace
+
+extern "C" int32_t sf_image_read_check(const char* path, const char* scratch_path, char* err, size_t err_len) {
+    init_once();
+    clear_log_error();
+    if (!path || !scratch_path) {
+        set_err(err, err_len, "no file");
+        return -1;
+    }
+    if (!mapped_matches_read(path, err, err_len)) return -1;
+    bool converted = false;
+    try {
+        converted = convert(path, nullptr, scratch_path, SD_TYPE_F32, "", false);
+    } catch (const std::exception& e) {
+        set_err(err, err_len, "stable-diffusion.cpp could not read the file: %s", e.what());
+        remove(scratch_path);
+        return -1;
+    } catch (...) {
+        set_err(err, err_len, "stable-diffusion.cpp could not read the file (unknown error)");
+        remove(scratch_path);
+        return -1;
+    }
+    remove(scratch_path);
+    if (!converted) {
+        set_err(err, err_len, "stable-diffusion.cpp could not read the file: %s", last_error());
+        return -1;
+    }
+    return 0;
 }

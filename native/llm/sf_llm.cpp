@@ -1,5 +1,6 @@
 // StoryFilm language engine. See sf_llm.h.
 #include "sf_llm.h"
+#include "sf_fd_path.h"
 
 #include <chrono>
 #include <climits>
@@ -241,3 +242,6 @@ extern "C" void sf_llm_free(sf_llm* llm) {
     if (llm->model) llama_model_free(llm->model);
     delete llm;
 }
+
+extern "C" int32_t sf_llm_fd_fallbacks(void) { return sf_fd_path_fallbacks(); }
+extern "C" int32_t sf_llm_fd_reopened(void) { return sf_fd_path_reopened(); }

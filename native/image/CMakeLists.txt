@@ -40,6 +40,8 @@ set_property(TARGET stable-diffusion PROPERTY SOURCES ${SF_SD_SOURCES})
 add_library(sf_image SHARED sf_image.cpp)
 target_compile_definitions(sf_image PRIVATE SF_SD_LABEL="${SF_SD_LABEL}")
 target_link_libraries(sf_image PRIVATE stable-diffusion)
+include("${CMAKE_CURRENT_LIST_DIR}/../common/fd_path.cmake")
+sf_add_fd_path(sf_image)
 target_link_options(sf_image PRIVATE
     "-Wl,--version-script=${CMAKE_CURRENT_LIST_DIR}/exports.map"
     "-Wl,--no-undefined")

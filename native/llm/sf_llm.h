@@ -44,6 +44,12 @@ int32_t sf_llm_generate(sf_llm* llm, const char* prompt, const char* grammar, in
 
 void sf_llm_free(sf_llm* llm);
 
+// How "/proc/self/fd/N" paths were opened (see native/common/sf_fd_path.c):
+// read through the open file because Android refused to open them again,
+// or opened again directly.
+int32_t sf_llm_fd_fallbacks(void);
+int32_t sf_llm_fd_reopened(void);
+
 #ifdef __cplusplus
 }
 #endif
