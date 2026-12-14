@@ -20,13 +20,12 @@ pub fn is_allowed_download_host(host: &str) -> bool {
             return true;
         }
         match host.strip_suffix(domain) {
-            Some(prefix) if prefix.len() > 1 && prefix.ends_with('.') => prefix
-                [..prefix.len() - 1]
-                .split('.')
-                .all(|label| {
+            Some(prefix) if prefix.len() > 1 && prefix.ends_with('.') => {
+                prefix[..prefix.len() - 1].split('.').all(|label| {
                     !label.is_empty()
                         && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-                }),
+                })
+            }
             _ => false,
         }
     })

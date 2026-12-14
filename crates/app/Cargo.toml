@@ -16,6 +16,8 @@ storyfilm-domain.workspace = true
 storyfilm-application.workspace = true
 storyfilm-adapter-fake.workspace = true
 storyfilm-adapter-fs.workspace = true
+storyfilm-adapter-engines.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 log = "0.4.35"
 # Slint is used under its Royalty-free licence 2.0, which needs the
@@ -28,6 +30,10 @@ slint = { version = "1.19.1", default-features = false, features = ["std", "comp
 [target.'cfg(target_os = "android")'.dependencies]
 slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-android-activity-06"] }
 android_logger = "0.15.1"
+# Calls into Kotlin (StoryFilmApp.bridge). Both are already used by
+# Slint's Android backend; MIT OR Apache-2.0.
+jni = "0.22.4"
+ndk-context = "0.1.1"
 
 [build-dependencies]
 slint-build = "1.19.1"

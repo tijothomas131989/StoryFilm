@@ -5,6 +5,7 @@
 pub mod board;
 pub mod crash;
 pub mod demo;
+pub mod platform;
 mod ui;
 
 pub use ui::{run, setup};

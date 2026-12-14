@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use storyfilm_application::ports::{LanguageModel, Model, PortError, Role};
 use storyfilm_application::StopSignal;
+use storyfilm_application::ports::{LanguageModel, Model, PortError, Role};
 use storyfilm_domain::models::ChatFormat;
 
 use crate::llm::{self, JSON_OBJECT_GRAMMAR, Llm, LlmStats};

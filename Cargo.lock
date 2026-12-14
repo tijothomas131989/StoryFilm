@@ -3879,10 +3879,14 @@ name = "storyfilm-app"
 version = "0.1.0"
 dependencies = [
  "android_logger",
+ "jni 0.22.4",
  "log",
+ "ndk-context",
+ "serde",
  "serde_json",
  "slint",
  "slint-build",
+ "storyfilm-adapter-engines",
  "storyfilm-adapter-fake",
  "storyfilm-adapter-fs",
  "storyfilm-application",
