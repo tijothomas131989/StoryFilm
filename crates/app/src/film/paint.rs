@@ -278,8 +278,9 @@ fn realistic(
     let files = speedtest::picture_files(&speedtest::Paths::new(root), &setup)
         .ok_or("a model file is missing from the list")?;
     let last_note = Arc::new(AtomicU32::new(0));
-    let model = SdImageModel::new(model_name(), setup, files, threads, stop.clone()).with_progress(
-        Box::new(move |stage, done, total| {
+    let model = SdImageModel::new(model_name(), setup, files, threads, stop.clone())
+        .with_low_memory()
+        .with_progress(Box::new(move |stage, done, total| {
             let (words, progress) = match stage {
                 ImageStage::Loading => (format!("Loading the model: part {done} of {total}"), -1.0),
                 ImageStage::Sampling => (
@@ -301,8 +302,7 @@ fn realistic(
                 );
             }
             say(words, progress);
-        }),
-    );
+        }));
     Ok(Box::new(Realistic { model }))
 }
 
