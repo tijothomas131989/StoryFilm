@@ -14,6 +14,7 @@
 // Every other path, and every write, goes straight to the C library.
 //
 // The linker sends the engines' calls here (-Wl,--wrap=..., Android only).
+#define _BSD_SOURCE 1  // funopen64 in Android's stdio.h
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -42,6 +43,11 @@ int sf_fd_path_reopened(void);
 int sf_fd_path_fallbacks(void) { return 0; }
 int sf_fd_path_reopened(void) { return 0; }
 #else
+
+// Android's C library (API 24+); declared here too in case the header
+// hides it.
+FILE* funopen64(const void* cookie, int (*read_fn)(void*, char*, int), int (*write_fn)(void*, const char*, int),
+                off64_t (*seek_fn)(void*, off64_t, int), int (*close_fn)(void*));
 
 FILE* __real_fopen(const char* path, const char* mode);
 int __real_open(const char* path, int flags, ...);
@@ -106,7 +112,7 @@ static int c_read(void* p, char* buf, int n) {
     return (int)got;
 }
 
-static fpos64_t c_seek(void* p, fpos64_t off, int whence) {
+static off64_t c_seek(void* p, off64_t off, int whence) {
     struct cookie* c = p;
     off_t base = 0;
     if (whence == SEEK_CUR) {
