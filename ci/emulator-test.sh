@@ -17,7 +17,10 @@ adb install -r "$APK" || { fail "install failed"; exit 1; }
 adb logcat -c
 
 # Press Run automatically: the app looks for this file at start.
-adb shell run-as "$PKG" sh -c 'mkdir -p files && touch files/autorun'
+# (adb shell re-splits its arguments, so use one plain command per call.)
+adb shell run-as "$PKG" mkdir -p files
+adb shell run-as "$PKG" touch files/autorun
+adb shell run-as "$PKG" ls -l files/autorun || fail "could not make the autorun file"
 adb shell am start -W -n "$PKG/.LaunchActivity" | tee "$OUT/am-start.txt"
 
 FINISHED=0
@@ -42,13 +45,20 @@ cat "$OUT/activities.txt"
 adb shell run-as "$PKG" cat files/crash-report.txt > "$OUT/crash-report.txt" 2>/dev/null || true
 adb shell run-as "$PKG" cat files/storyfilm/projects/sample_ml/project.json > "$OUT/project.json" 2>/dev/null || true
 adb logcat -d > "$OUT/logcat.txt"
-grep -E "storyfilm|AndroidRuntime|DEBUG|libc|linker|Slint|slint" "$OUT/logcat.txt" > "$OUT/logcat-app.txt" || true
+# Lines from the app's own processes, plus crash lines that name it.
+PIDS=$(adb shell pidof "$PKG" "$PKG:crash" 2>/dev/null | tr -s ' ' '|' | tr -d '\r')
+APP_RE="storyfilm|AndroidRuntime|DEBUG   "
+[ -n "$PIDS" ] && APP_RE="$APP_RE| ($PIDS) "
+grep -E "$APP_RE" "$OUT/logcat.txt" > "$OUT/logcat-app.txt" || true
 
 [ "$FINISHED" = 1 ] || fail "the test film was not made"
-if grep -qE "FATAL EXCEPTION|Fatal signal|UnsatisfiedLinkError|cannot locate symbol|dlopen failed" "$OUT/logcat.txt"; then
-  fail "a crash is in logcat"
-  grep -E -A20 "FATAL EXCEPTION|Fatal signal|UnsatisfiedLinkError|cannot locate symbol|dlopen failed" "$OUT/logcat.txt" | head -60
+# Only crashes of StoryFilm count; other system apps log harmless errors.
+CRASH_RE="Process: app\.storyfilm|Fatal signal.*storyfilm|>>> app\.storyfilm|UnsatisfiedLinkError.*storyfilm|cannot locate symbol.*storyfilm|dlopen failed.*storyfilm|panicked"
+if grep -qE "$CRASH_RE" "$OUT/logcat.txt"; then
+  fail "a StoryFilm crash is in logcat"
+  grep -E -B3 -A25 "$CRASH_RE" "$OUT/logcat.txt" | head -80
 fi
+grep -q "storyfilm .* starting" "$OUT/logcat.txt" || fail "the Rust side never logged that it started"
 if [ -s "$OUT/crash-report.txt" ]; then
   fail "the app saved a crash report"
   cat "$OUT/crash-report.txt"
