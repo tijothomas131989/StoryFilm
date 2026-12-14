@@ -611,7 +611,8 @@ pub fn connect(ui: &MainWindow, root: &Path, platform: Arc<dyn Platform>) {
             let film = ui.global::<Film>();
             // Painting works without it; this only shows the progress notice.
             let _ = s.platform.bridge("ask_notifications", json!({}));
-            match paint::start(&s.root, s.platform.clone(), &text) {
+            let quality = paint::Quality::from_index(film.get_paint_quality());
+            match paint::start(&s.root, s.platform.clone(), &text, quality) {
                 Ok(()) => {
                     s.was_painting.set(true);
                     film.set_painting(true);

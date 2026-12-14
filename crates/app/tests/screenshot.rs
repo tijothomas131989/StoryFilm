@@ -147,11 +147,11 @@ fn screens_draw_and_a_film_is_made() {
     // to add to the film.
     let painted_path = root.join("film/pictures/painted-1.img");
     let painted = Image {
-        width: 768,
-        height: 432,
-        rgb: (0..768 * 432)
+        width: 568,
+        height: 320,
+        rgb: (0..568 * 320)
             .flat_map(|i| {
-                let (x, y) = (i % 768, i / 768);
+                let (x, y) = (i % 568, i / 568);
                 [(60 + y / 3) as u8, (90 + x / 8) as u8, 140]
             })
             .collect(),
@@ -160,8 +160,9 @@ fn screens_draw_and_a_film_is_made() {
     let facts = paint::Painted {
         description: "a calm river in Kerala at dawn with a wooden boat".into(),
         picture: painted_path.clone(),
-        width: 768,
-        height: 432,
+        width: 568,
+        height: 320,
+        quality: paint::Quality::Draft,
         model: "Realistic Vision 6 + LCM".into(),
         steps: 6,
         load_s: 31.0,
@@ -179,8 +180,10 @@ fn screens_draw_and_a_film_is_made() {
     let film = ui.global::<Film>();
     assert!(film.get_has_painted());
     assert!(!film.get_painted_added());
+    // Draft is the default.
+    assert_eq!(film.get_paint_quality(), 0);
     assert!(
-        film.get_painted_facts().contains("Painted in 2 min"),
+        film.get_painted_facts().contains("Draft painted in 2 min"),
         "{}",
         film.get_painted_facts()
     );

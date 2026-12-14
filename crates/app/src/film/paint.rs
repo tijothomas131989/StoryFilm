@@ -35,18 +35,59 @@ use crate::speedtest::{self, Update};
 
 /// The picture model used (a speed test candidate).
 pub const MODEL: &str = "realistic_vision_lcm";
-/// Painted at 768×448 (Stable Diffusion 1.5 needs sides in multiples of
-/// 64), then the middle 768×432 is kept: exactly 16:9.
-pub const PAINT_SIZE: (u32, u32) = (768, 448);
-pub const PICTURE_SIZE: (u32, u32) = (768, 432);
+/// How big to paint. Stable Diffusion 1.5 needs sides in multiples of
+/// 64, so each size is painted a little too tall or wide and the middle
+/// 16:9 part is kept.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Quality {
+    /// 576×320, kept 568×320: about twice as fast (D29). The default.
+    #[default]
+    Draft,
+    /// 768×448, kept 768×432.
+    Full,
+}
 
-fn setup() -> PictureSetup {
+impl Quality {
+    /// From the screen's choice (0 Draft, 1 Full).
+    pub fn from_index(i: i32) -> Self {
+        if i == 1 { Self::Full } else { Self::Draft }
+    }
+
+    /// The size the model paints.
+    pub fn paint_size(self) -> (u32, u32) {
+        match self {
+            Self::Draft => (576, 320),
+            Self::Full => (768, 448),
+        }
+    }
+
+    /// The 16:9 picture that is kept.
+    pub fn picture_size(self) -> (u32, u32) {
+        let (w, h) = self.paint_size();
+        crop_size(w, h)
+    }
+
+    pub fn words(self) -> &'static str {
+        match self {
+            Self::Draft => "Draft",
+            Self::Full => "Full",
+        }
+    }
+}
+
+/// The biggest 16:9 part of a `w`×`h` picture.
+fn crop_size(w: u32, h: u32) -> (u32, u32) {
+    if u64::from(w) * 9 > u64::from(h) * 16 {
+        ((h * 16 / 9).max(1), h)
+    } else {
+        (w, (w * 9 / 16).max(1))
+    }
+}
+
+fn setup(quality: Quality) -> PictureSetup {
+    let (width, height) = quality.paint_size();
     match models::candidate(MODEL).map(|c| c.kind) {
-        Some(CandidateKind::Picture(p)) => PictureSetup {
-            width: PAINT_SIZE.0,
-            height: PAINT_SIZE.1,
-            ..p
-        },
+        Some(CandidateKind::Picture(p)) => PictureSetup { width, height, ..p },
         _ => unreachable!("{MODEL} is a picture model in the catalogue"),
     }
 }
@@ -71,6 +112,10 @@ pub fn download_words(plan: &Plan) -> Option<String> {
     })
 }
 
+fn full() -> Quality {
+    Quality::Full
+}
+
 /// Facts about one painted picture, for the screen and Copy results.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -82,6 +127,9 @@ pub struct Painted {
     pub seed: u64,
     pub model: String,
     pub steps: u32,
+    /// Draft or Full (old saves without it read as Full).
+    #[serde(default = "full")]
+    pub quality: Quality,
     /// Time downloading model files (0 when they were already there).
     pub download_s: f64,
     /// From pressing Paint to the first painting step: loading the model
@@ -101,7 +149,8 @@ impl Painted {
     /// One line for the screen.
     pub fn summary(&self) -> String {
         let mut s = format!(
-            "Painted in {} (loading {}) · memory peak {}",
+            "{} painted in {} (loading {}) · memory peak {}",
+            self.quality.words(),
             duration(self.paint_s),
             duration(self.load_s),
             gb(self.peak_memory_mb * 1_000_000),
@@ -118,8 +167,14 @@ impl Painted {
             "Painted picture".to_string(),
             format!("Description: {}", self.description),
             format!(
-                "Model: {}, {} steps, {}×{}, seed {}, {} threads",
-                self.model, self.steps, self.width, self.height, self.seed, self.threads
+                "Model: {}, {}, {} steps, {}×{}, seed {}, {} threads",
+                self.model,
+                self.quality.words(),
+                self.steps,
+                self.width,
+                self.height,
+                self.seed,
+                self.threads
             ),
             format!(
                 "Time: {:.1} s in all; loading and reading {:.1} s; painting {:.1} s",
@@ -237,6 +292,7 @@ pub(crate) trait Painter {
 
 struct Realistic {
     model: SdImageModel,
+    size: (u32, u32),
 }
 
 impl Painter for Realistic {
@@ -245,7 +301,7 @@ impl Painter for Realistic {
     }
     fn paint(&mut self, description: &str, seed: u64) -> Result<Image, String> {
         self.model
-            .paint_description(description, PAINT_SIZE.0, PAINT_SIZE.1, seed)
+            .paint_description(description, self.size.0, self.size.1, seed)
             .map_err(|e| e.to_string())
     }
     fn first_step_ms(&self) -> u64 {
@@ -270,11 +326,12 @@ impl Painter for Realistic {
 /// notification.
 fn realistic(
     root: &Path,
+    quality: Quality,
     platform: Arc<dyn Platform>,
     threads: u32,
     stop: &StopSignal,
 ) -> Result<Box<dyn Painter>, String> {
-    let setup = setup();
+    let setup = setup(quality);
     let files = speedtest::picture_files(&speedtest::Paths::new(root), &setup)
         .ok_or("a model file is missing from the list")?;
     let last_note = Arc::new(AtomicU32::new(0));
@@ -303,7 +360,10 @@ fn realistic(
             }
             say(words, progress);
         }));
-    Ok(Box::new(Realistic { model }))
+    Ok(Box::new(Realistic {
+        model,
+        size: quality.paint_size(),
+    }))
 }
 
 fn notify(platform: &dyn Platform, text: &str, progress: i32) {
@@ -316,11 +376,7 @@ fn notify(platform: &dyn Platform, text: &str, progress: i32) {
 /// The middle 16:9 part of `img`.
 pub fn crop_16_9(img: &Image) -> Image {
     let (w, h) = (img.width, img.height);
-    let (cw, ch) = if u64::from(w) * 9 > u64::from(h) * 16 {
-        ((h * 16 / 9).max(1), h)
-    } else {
-        (w, (w * 9 / 16).max(1))
-    };
+    let (cw, ch) = crop_size(w, h);
     let (x0, y0) = ((w - cw) / 2, (h - ch) / 2);
     let mut rgb = Vec::with_capacity((cw * ch * 3) as usize);
     for y in y0..y0 + ch {
@@ -335,11 +391,17 @@ pub fn crop_16_9(img: &Image) -> Image {
 }
 
 /// Starts painting `description`. Returns at once; poll [`status`].
-pub fn start(root: &Path, platform: Arc<dyn Platform>, description: &str) -> Result<(), String> {
+pub fn start(
+    root: &Path,
+    platform: Arc<dyn Platform>,
+    description: &str,
+    quality: Quality,
+) -> Result<(), String> {
     let root_path = root.to_path_buf();
-    let make: MakePainter =
-        Box::new(move |platform, threads, stop| realistic(&root_path, platform, threads, stop));
-    start_with(root, platform, description, true, make)
+    let make: MakePainter = Box::new(move |platform, threads, stop| {
+        realistic(&root_path, quality, platform, threads, stop)
+    });
+    start_with(root, platform, description, quality, true, make)
 }
 
 type MakePainter =
@@ -349,6 +411,7 @@ pub(crate) fn start_with(
     root: &Path,
     platform: Arc<dyn Platform>,
     description: &str,
+    quality: Quality,
     download: bool,
     make: MakePainter,
 ) -> Result<(), String> {
@@ -374,7 +437,15 @@ pub(crate) fn start_with(
     std::thread::Builder::new()
         .name("paint".into())
         .spawn(move || {
-            let outcome = run(&root, platform.clone(), &description, download, make, &stop);
+            let outcome = run(
+                &root,
+                platform.clone(),
+                &description,
+                quality,
+                download,
+                make,
+                &stop,
+            );
             drop(claim);
             let (title, text) = match &outcome {
                 Ok(Some(p)) => ("Your picture is ready", p.summary()),
@@ -408,6 +479,7 @@ fn run(
     root: &Path,
     platform: Arc<dyn Platform>,
     description: &str,
+    quality: Quality,
     download: bool,
     make: MakePainter,
     stop: &StopSignal,
@@ -488,6 +560,7 @@ fn run(
         seed,
         model: model_name().into(),
         steps,
+        quality,
         download_s,
         load_s: first_step_ms as f64 / 1000.0,
         paint_s,
@@ -523,6 +596,7 @@ mod tests {
 
     struct Fake {
         fail: bool,
+        size: (u32, u32),
     }
 
     impl Painter for Fake {
@@ -534,7 +608,7 @@ mod tests {
                 return Err("out of memory".into());
             }
             say(format!("Painting: step 6 of 6 ({description})"), 1.0);
-            let (w, h) = PAINT_SIZE;
+            let (w, h) = self.size;
             let rgb = (0..w * h)
                 .flat_map(|i| {
                     let y = (i / w) as u8;
@@ -555,8 +629,9 @@ mod tests {
         }
     }
 
-    fn fake(fail: bool) -> MakePainter {
-        Box::new(move |_, _, _| Ok(Box::new(Fake { fail }) as Box<dyn Painter>))
+    fn fake(fail: bool, quality: Quality) -> MakePainter {
+        let size = quality.paint_size();
+        Box::new(move |_, _, _| Ok(Box::new(Fake { fail, size }) as Box<dyn Painter>))
     }
 
     fn temp_root(name: &str) -> PathBuf {
@@ -566,37 +641,80 @@ mod tests {
         dir
     }
 
+    fn paint_once(root: &Path, quality: Quality) -> Painted {
+        start_with(
+            root,
+            Arc::new(HostPlatform),
+            "  A quiet river at dusk.  ",
+            quality,
+            false,
+            fake(false, quality),
+        )
+        .unwrap();
+        let s = wait();
+        assert!(s.error.is_none(), "{:?}", s.error);
+        s.done.unwrap()
+    }
+
     #[test]
     fn paints_crops_to_16_9_and_saves_its_facts() {
         let _one = crate::busy::TEST_LOCK
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         let root = temp_root("ok");
-        start_with(
-            &root,
-            Arc::new(HostPlatform),
-            "  A quiet river at dusk.  ",
-            false,
-            fake(false),
-        )
-        .unwrap();
-        let s = wait();
-        assert!(s.error.is_none(), "{:?}", s.error);
-        let p = s.done.unwrap();
-        assert_eq!((p.width, p.height), PICTURE_SIZE);
+
+        // Full: 768×448 painted, the middle 768×432 kept.
+        let p = paint_once(&root, Quality::Full);
+        assert_eq!((p.width, p.height), (768, 432));
+        assert_eq!(p.quality, Quality::Full);
         assert_eq!(p.description, "A quiet river at dusk.");
         let img = Image::from_bytes(&std::fs::read(&p.picture).unwrap()).unwrap();
-        assert_eq!((img.width, img.height), PICTURE_SIZE);
+        assert_eq!((img.width, img.height), (768, 432));
         // The middle: the top 8 rows were cut off.
         assert_eq!(img.rgb[0], 8);
         assert_eq!(p.load_s, 1.2);
         assert_eq!(p.steps, 6);
-        assert!(p.summary().starts_with("Painted in"));
+        assert!(
+            p.summary().starts_with("Full painted in"),
+            "{}",
+            p.summary()
+        );
         assert!(p.report().contains("Memory peak"));
+        assert!(p.report().contains("Full, 6 steps, 768×432"));
         assert_eq!(load_last(&root), Some(p));
+
+        // Draft, the default: 576×320 painted, 568×320 kept.
+        assert_eq!(Quality::default(), Quality::Draft);
+        let p = paint_once(&root, Quality::Draft);
+        assert_eq!((p.width, p.height), (568, 320));
+        assert_eq!(Quality::Draft.picture_size(), (568, 320));
+        let img = Image::from_bytes(&std::fs::read(&p.picture).unwrap()).unwrap();
+        assert_eq!((img.width, img.height), (568, 320));
+        assert!(
+            p.summary().starts_with("Draft painted in"),
+            "{}",
+            p.summary()
+        );
+        assert_eq!(load_last(&root), Some(p));
+
         // The slot is free again.
         drop(crate::busy::claim("a film is being made").unwrap());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn quality_from_the_screen_and_old_saves() {
+        assert_eq!(Quality::from_index(0), Quality::Draft);
+        assert_eq!(Quality::from_index(1), Quality::Full);
+        assert_eq!(Quality::from_index(7), Quality::Draft);
+        // Saved before Draft existed: those were Full.
+        let old: Painted = serde_json::from_str(r#"{"width": 768, "height": 432}"#).unwrap();
+        assert_eq!(old.quality, Quality::Full);
+        // Sides the picture model accepts (multiples of 64).
+        for q in [Quality::Draft, Quality::Full] {
+            let (w, h) = q.paint_size();
+            assert_eq!((w % 64, h % 64), (0, 0), "{q:?}");
+        }
     }
 
     #[test]
@@ -609,8 +727,9 @@ mod tests {
             &root,
             Arc::new(HostPlatform),
             "a red kite",
+            Quality::Draft,
             false,
-            fake(true),
+            fake(true, Quality::Draft),
         )
         .unwrap();
         let s = wait();
@@ -634,8 +753,9 @@ mod tests {
             &root,
             Arc::new(HostPlatform),
             "a red kite",
+            Quality::Draft,
             false,
-            fake(false),
+            fake(false, Quality::Draft),
         )
         .unwrap_err();
         assert!(e.contains("a film is being made"), "{e}");

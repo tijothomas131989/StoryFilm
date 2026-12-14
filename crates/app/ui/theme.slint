@@ -102,6 +102,57 @@ export component AppButton inherits Rectangle {
     }
 }
 
+// A row of choices, one picked (a phone-style segmented button).
+export component Segmented inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    in property <bool> enabled: true;
+    callback selected(int);
+
+    min-height: Theme.touch;
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: root.enabled ? Theme.outline : #ffffff1f;
+    clip: true;
+    HorizontalLayout {
+        for option[i] in root.options: Rectangle {
+            horizontal-stretch: 1;
+            background: i == root.current ? (root.enabled ? Theme.surface-high : #ffffff14) : transparent;
+            accessible-role: button;
+            accessible-label: option;
+            accessible-checked: i == root.current;
+            accessible-action-default => {
+                root.selected(i);
+            }
+            touch := TouchArea {
+                enabled: root.enabled;
+                clicked => {
+                    root.selected(i);
+                }
+            }
+            Rectangle {
+                background: touch.pressed ? #ffffff24 : transparent;
+            }
+            if i > 0: Rectangle {
+                x: 0;
+                width: 1px;
+                background: Theme.outline;
+            }
+            Text {
+                x: 12px;
+                width: parent.width - 24px;
+                text: option;
+                wrap: word-wrap;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                font-size: 15px;
+                font-weight: 600;
+                color: !root.enabled ? #ffffff61 : i == root.current ? Theme.primary : Theme.text-dim;
+            }
+        }
+    }
+}
+
 // A round 48 px icon button (icon: a 24×24 SVG path, drawn as lines).
 export component IconButton inherits Rectangle {
     in property <string> icon;

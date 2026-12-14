@@ -2,7 +2,7 @@
 // moves and looks, add captions, and make a 720p film.
 
 import { AboutSlint, ComboBox, LineEdit, TextEdit } from "std-widgets.slint";
-import { AppButton, Bar, Body, Card, Hint, IconButton, Label, Page, Theme, Title } from "theme.slint";
+import { AppButton, Bar, Body, Card, Hint, IconButton, Label, Page, Segmented, Theme, Title } from "theme.slint";
 
 export struct ShotRow {
     picture: image,
@@ -46,6 +46,8 @@ export global Film {
     in property <image> painted;
     in property <string> painted-facts;
     in property <bool> painted-added: false;
+    // 0 Draft (smaller, about twice as fast; the default), 1 Full.
+    in-out property <int> paint-quality: 0;
 
     callback add-gallery();
     callback add-speedtest();
@@ -190,6 +192,20 @@ component PaintCard inherits Card {
         wrap: word-wrap;
         enabled: !Film.painting;
         min-height: 96px;
+    }
+    Segmented {
+        options: ["Draft", "Full"];
+        current: Film.paint-quality;
+        enabled: !Film.painting;
+        selected(i) => {
+            Film.paint-quality = i;
+        }
+    }
+    Hint {
+        text: Film.paint-quality == 0
+            ? "Draft: a smaller picture, about twice as fast. Good for trying ideas."
+            : "Full: a sharper picture, about twice as long.";
+        font-size: 12px;
     }
     if !Film.painting: AppButton {
         text: Film.has-painted ? "Paint again" : "Paint";

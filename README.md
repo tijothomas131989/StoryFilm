@@ -73,8 +73,10 @@ It works even when the app's main engine cannot load at all.
 1. Tap **Add from gallery** and pick 3 to 6 pictures (or **Try with 3
    test pictures**, or **Add speed test pictures** after a speed test).
    Or type a scene in English under **Paint from a description**, tap
-   **Paint**, then **Add to film**. The first time it downloads 1.90 GB;
-   each picture takes minutes. The card shows the time and memory.
+   **Paint**, then **Add to film**. **Draft** (the default) is about
+   twice as fast; **Full** is sharper. The first time it downloads
+   1.90 GB; each picture takes minutes. The card shows the time and
+   memory.
 2. For each picture choose the camera move, length, weather and light,
    and type a caption if you like. Pick the caption language at the top.
 3. Tap **Make film**. Android may ask to show notifications: allow it to

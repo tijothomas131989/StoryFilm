@@ -672,9 +672,10 @@ fn finish(
 
 /// The test film (emulator test, and the "test pictures" button): three
 /// pictures, a different camera, weather and light for each, and captions
-/// in Malayalam, Hindi and English. On the phone the pictures are photos
-/// shipped with the app (painted with Realistic Vision on the build
-/// machine); elsewhere, or if those cannot be read, drawn ones.
+/// in Malayalam, Hindi and English. In the test build on the phone the
+/// pictures are photos shipped with it (painted with Realistic Vision on
+/// the build machine); in a release build, on the build machine, or if
+/// those cannot be read, drawn ones (D29).
 pub fn test_draft(paths: &Paths, platform: &dyn Platform) -> Result<Draft, String> {
     let dir = paths.pictures();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
