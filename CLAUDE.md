@@ -133,3 +133,10 @@ first screens (`ui/theme.slint`: vertical scrolling only, top bar,
 bottom navigation, 48 px touch targets, centred column on tablets).
 Owner's phone: Galaxy A54, 8 GB (D27). Depth movement is estimated,
 not built (D28).
+Paint has Draft (default) and Full; test photos are in the debug build
+only (D29). Gallery photos keep faces in view (D30).
+**Stage 3 is paused** (D31). The owner wants ultra-photorealistic films
+through a paid "cloud studio" mode: planned in `docs/CLOUD-STUDIO.md`,
+**not built**. It needs the owner to change the rule that stories and
+pictures never leave the phone; until then that rule stands. GPU and
+depth work wait for the owner's phone results.

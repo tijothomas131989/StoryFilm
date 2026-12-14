@@ -444,3 +444,24 @@ height, so heads near the top were cut off.
   misses.
 - The test film's third photo is now a tall portrait with a face; the
   emulator test checks one face is found ("3 photos, 1 with faces").
+
+## D31. Stage 3 paused; cloud studio planned, not built (2026-12-14)
+
+- The owner asked for ultra-photorealistic films and paused stage 3
+  (narration, our own fonts). Nothing of stage 3 is started.
+- Plan: `docs/CLOUD-STUDIO.md`. The phone keeps the story, the approvals,
+  narration, captions and editing; a paid cloud service makes the shot
+  list, pictures with the same characters, and clips from approved
+  pictures. It shows the price before each step, and the owner sets
+  limits per film and per month. The owner's own API key is stored only
+  on the phone (Android Keystore) and never in GitHub.
+- It breaks the rule "stories and pictures never leave the phone", so it
+  waits for the owner to change that rule. Gallery photos would never be
+  sent.
+- Providers compared: Google (Gemini API: Veo makes clips from pictures
+  of adults only, and its terms need users aged 18+), Runway, and fal.ai
+  (Kling). OpenAI is out: its Sora API shut down on 24 Sep 2026.
+  Suggested: a paid test of about $3 on fal.ai and Runway with the same
+  3 shots, one with a child, before choosing.
+- Prices and child rules come from web search; the providers' own pages
+  could not be opened from the build machine. Check them before building.
