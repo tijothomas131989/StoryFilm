@@ -75,6 +75,16 @@ Done when CI is green, the APK installs, and the README explains it.
 The owner gives a chapter (text or PDF) and gets a narrated 60-second 720p
 MP4 in Malayalam, Hindi or English, made offline on the phone.
 
+## Quality goal
+
+A polished app, not a demo:
+
+- Videos play and share inside the app.
+- Long jobs survive closing the app.
+- Errors are in simple words, with what to do next.
+- Malayalam and Hindi captions are always correct (proper shaping,
+  conjuncts and line breaks). Test them with real fonts, not by eye.
+
 ## Network rule
 
 The app may use the internet **only** to download models, voices and
@@ -85,7 +95,12 @@ connections, and only to the allowed download hosts.
 ## Version 1 plan (work in this order)
 
 1. **Speed test.** Run the real candidate models on the owner's phone and
-   show time, memory and heat for each.
+   show time, memory and heat for each. Read the phone's model, chip, RAM
+   and free storage. Show download sizes before downloading. Test the
+   director (language) model on the Malayalam story and at least two
+   picture models. One button runs everything; a Copy button copies the
+   results. Show the shot script and the pictures so the owner can judge
+   quality.
 2. **Film engine.** Turn still pictures into a real MP4: camera motion,
    rain, fog and captions, encoded by the phone's hardware encoder.
 3. **Voice and input.** Narration, PDF reading with OCR, and 5 tested
