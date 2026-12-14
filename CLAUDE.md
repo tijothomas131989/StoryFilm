@@ -111,3 +111,11 @@ connections, and only to the allowed download hosts.
 
 At the end of each stage: send the owner the APK link and a short phone
 test, then wait for their result before starting the next stage.
+
+## Where we are
+
+Stage 1 (speed test) is built; waiting for the owner's phone results.
+Engines: `native/` (llama.cpp, stable-diffusion.cpp; D14). Models and
+download hosts: `crates/domain/src/models.rs`. Speed test:
+`crates/app/src/speedtest/`. Android bridge: `Bridge.kt`, `Downloader.kt`,
+`crates/app/src/platform.rs`. minSdk is 28 (D13).
