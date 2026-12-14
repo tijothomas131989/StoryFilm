@@ -43,7 +43,9 @@ android {
 
     buildTypes {
         debug {
-            isMinifyEnabled = false
+            // Shrinks the Kotlin code from 2.4 MB (see proguard-rules.pro).
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("debug")
         }
     }
