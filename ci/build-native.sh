@@ -29,5 +29,10 @@ for engine in llm image; do
   cmake -S "native/$engine" -B "$B" "${ARGS[@]}"
   cmake --build "$B" --target "sf_$engine" -j "$(nproc)"
   cp "$B/libsf_$engine.so" "$OUT/"
+  if [ "$TARGET" != host ]; then
+    # Debug symbols make these libraries 5 times bigger. Gradle strips them
+    # too, but a small file is quicker to check and to cache.
+    "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded "$OUT/libsf_$engine.so"
+  fi
 done
 ls -l "$OUT"
