@@ -58,6 +58,17 @@ for p in $PERMS; do
 done
 "$BT/aapt2" dump badging "$APK" | grep -E "^package|sdkVersion|native-code|launchable-activity"
 "$BT/apksigner" verify --print-certs "$APK" | grep -E "Signer #1 certificate (DN|SHA-256)"
+# The APK must be signed with the permanent key, or it will not install
+# over the version on the phone.
+if [ -n "${STORYFILM_KEYSTORE_FILE:-}" ]; then
+  WANT=$(keytool -exportcert -keystore "$STORYFILM_KEYSTORE_FILE" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1)
+  GOT=$("$BT/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+  if [ "$WANT" != "$GOT" ]; then
+    echo "::error::The APK is signed with $GOT, not the permanent key $WANT."
+    exit 1
+  fi
+  echo "Signed with the permanent key."
+fi
 mkdir -p "$(dirname "$OUT")"
 cp "$APK" "$OUT"
 ls -la "$OUT"

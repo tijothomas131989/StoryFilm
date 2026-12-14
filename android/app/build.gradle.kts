@@ -26,9 +26,25 @@ android {
         }
     }
 
+    // Sign with the permanent debug key (secret STORYFILM_DEBUG_KEYSTORE),
+    // so every APK installs over the last one. CI sets the path; without it
+    // Gradle's own debug key is used.
+    signingConfigs {
+        getByName("debug") {
+            val keystore = System.getenv("STORYFILM_KEYSTORE_FILE")
+            if (keystore != null && file(keystore).exists()) {
+                storeFile = file(keystore)
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

@@ -105,3 +105,4 @@ runs:
           echo "::notice::No STORYFILM_DEBUG_KEYSTORE secret yet. Made a temporary debug key."
         fi
         keytool -list -v -keystore "$KS" -storepass android | grep -m1 "SHA256:"
+        echo "STORYFILM_KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
