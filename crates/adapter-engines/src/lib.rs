@@ -8,12 +8,16 @@
 // FFI to the engine libraries. Every unsafe block says why it is sound.
 #![allow(unsafe_code)]
 
+pub mod director;
 mod ffi;
 pub mod image;
 pub mod llm;
+pub mod painter;
 
+pub use director::LlmLanguageModel;
 pub use image::{ImageEngine, ImageOptions, Picture};
 pub use llm::{Llm, LlmStats};
+pub use painter::{PictureFiles, SdImageModel, picture_prompt};
 
 /// Something an engine could not do, in plain words.
 #[derive(Clone, Debug, PartialEq, Eq)]

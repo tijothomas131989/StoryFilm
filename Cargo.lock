@@ -3851,6 +3851,8 @@ name = "storyfilm-adapter-engines"
 version = "0.1.0"
 dependencies = [
  "libloading",
+ "storyfilm-application",
+ "storyfilm-domain",
 ]
 
 [[package]]

@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No INTERNET permission: StoryFilm works offline. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Only to download models, voices and fonts (Downloader.kt, Hugging
+         Face hosts only). Stories never leave the phone. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:name=".StoryFilmApp"

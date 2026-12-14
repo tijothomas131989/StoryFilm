@@ -14,7 +14,7 @@ ARGS=(-G Ninja -DCMAKE_BUILD_TYPE=Release
 if [ "$TARGET" != host ]; then
   NDK=${ANDROID_NDK_HOME:?set ANDROID_NDK_HOME}
   ARGS+=(-DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake"
-         -DANDROID_ABI="$TARGET" -DANDROID_PLATFORM=android-26
+         -DANDROID_ABI="$TARGET" -DANDROID_PLATFORM=android-28
          -DANDROID_STL=c++_static -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON)
   if [ "$TARGET" = arm64-v8a ]; then
     # ARMv8.2 with dot product and fp16: every arm64 phone chip since about

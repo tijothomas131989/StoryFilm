@@ -1,0 +1,121 @@
+package app.storyfilm
+
+import android.app.ActivityManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.StatFs
+import android.view.WindowManager
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * The one door from Rust to Android. Rust calls
+ * [StoryFilmApp.bridge] with a command name and JSON arguments and gets
+ * JSON back: {"ok": …} or {"error": "words a person can read"}.
+ *
+ * Only [Downloader] touches the network (checked by ci/check-network-rule.py).
+ */
+object Bridge {
+    fun call(app: StoryFilmApp, command: String, json: String): String =
+        try {
+            val args = if (json.isBlank()) JSONObject() else JSONObject(json)
+            val result: Any = when (command) {
+                "device" -> device(app)
+                "heat" -> heat(app)
+                "copy" -> copy(app, args.getString("text"))
+                "keep_screen_on" -> keepScreenOn(app, args.getBoolean("on"))
+                "download_start" -> Downloader.start(app, args)
+                "download_status" -> Downloader.status(args.getString("id"))
+                "download_cancel" -> Downloader.cancel(args.getString("id"))
+                else -> throw IllegalArgumentException("unknown command $command")
+            }
+            JSONObject().put("ok", result).toString()
+        } catch (t: Throwable) {
+            JSONObject().put("error", t.message ?: t.javaClass.simpleName).toString()
+        }
+
+    private fun device(app: Context): JSONObject {
+        val am = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val mem = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
+        val stat = StatFs(app.filesDir.path)
+        val o = JSONObject()
+            .put("manufacturer", Build.MANUFACTURER)
+            .put("brand", Build.BRAND)
+            .put("model", Build.MODEL)
+            .put("device", Build.DEVICE)
+            .put("hardware", Build.HARDWARE)
+            .put("board", Build.BOARD)
+            .put("android_release", Build.VERSION.RELEASE)
+            .put("android_sdk", Build.VERSION.SDK_INT)
+            .put("abis", JSONArray(Build.SUPPORTED_ABIS.toList()))
+            .put("ram_total_bytes", mem.totalMem)
+            .put("ram_available_bytes", mem.availMem)
+            .put("storage_free_bytes", stat.availableBytes)
+            .put("storage_total_bytes", stat.totalBytes)
+            .put("files_dir", app.filesDir.path)
+        if (Build.VERSION.SDK_INT >= 31) {
+            o.put("soc_manufacturer", Build.SOC_MANUFACTURER)
+            o.put("soc_model", Build.SOC_MODEL)
+        }
+        return o
+    }
+
+    private fun heat(app: Context): JSONObject {
+        val o = JSONObject()
+        val pm = app.getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (Build.VERSION.SDK_INT >= 29) o.put("thermal_status", pm.currentThermalStatus)
+        if (Build.VERSION.SDK_INT >= 30) {
+            val headroom = pm.getThermalHeadroom(10)
+            if (!headroom.isNaN()) o.put("headroom", headroom.toDouble())
+        }
+        val battery = app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        if (battery != null) {
+            val tenths = battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+            if (tenths != Int.MIN_VALUE) o.put("battery_c", tenths / 10.0)
+            val level = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+            if (level >= 0 && scale > 0) o.put("battery_percent", level * 100 / scale)
+            o.put("charging", battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0)
+        }
+        return o
+    }
+
+    private fun copy(app: Context, text: String): Boolean = onMainThread {
+        val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("StoryFilm", text))
+        true
+    }
+
+    private fun keepScreenOn(app: StoryFilmApp, on: Boolean): Boolean = onMainThread {
+        val window = app.currentActivity()?.window ?: return@onMainThread false
+        if (on) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        true
+    }
+
+    /** Runs [work] on Android's main thread and waits (at most 5 s). */
+    private fun <T> onMainThread(work: () -> T): T {
+        if (Looper.myLooper() == Looper.getMainLooper()) return work()
+        var result: Result<T>? = null
+        val done = CountDownLatch(1)
+        Handler(Looper.getMainLooper()).post {
+            result = runCatching(work)
+            done.countDown()
+        }
+        if (!done.await(5, TimeUnit.SECONDS)) throw IllegalStateException("the screen did not answer")
+        return result!!.getOrThrow()
+    }
+}

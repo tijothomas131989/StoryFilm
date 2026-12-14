@@ -158,11 +158,12 @@ extern "C" int32_t sf_llm_generate(sf_llm* llm, const char* prompt, const char* 
         return -1;
     }
     const int32_t n_ctx = (int32_t) llama_n_ctx(llm->ctx);
-    if (n + max_tokens > n_ctx) {
-        set_err(err, err_len, "the text is too long for this model (%d + %d tokens, room for %d)", n, max_tokens,
-                n_ctx);
+    // The answer gets whatever room is left, up to max_tokens.
+    if (n + 64 > n_ctx) {
+        set_err(err, err_len, "the text is too long for this model (%d tokens, room for %d)", n, n_ctx);
         return -1;
     }
+    if (n + max_tokens > n_ctx) max_tokens = n_ctx - n;
     st.prompt_tokens = n;
 
     llama_sampler* chain = llama_sampler_chain_init(llama_sampler_chain_default_params());

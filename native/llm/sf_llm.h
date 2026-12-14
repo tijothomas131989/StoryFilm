@@ -30,6 +30,7 @@ sf_llm* sf_llm_load(const char* model_path, int32_t n_ctx, int32_t n_threads, ch
 
 // Writes an answer to an already formatted prompt (chat markers included).
 // grammar: GBNF text with a "root" rule, or NULL for free text.
+// max_tokens is cut to the room left in the context.
 // temperature <= 0 picks the most likely token each time.
 // Returns 0 when done, 1 when stopped by the callback, -1 on error (see err).
 int32_t sf_llm_generate(sf_llm* llm, const char* prompt, const char* grammar, int32_t max_tokens,

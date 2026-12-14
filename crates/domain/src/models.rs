@@ -6,26 +6,30 @@
 
 /// The download URL host, and the domain its download servers live under.
 pub const DOWNLOAD_HOST: &str = "huggingface.co";
-pub const DOWNLOAD_SERVER_DOMAIN: &str = "hf.co";
+/// Downloads may come from these domains and their subdomains: Hugging Face
+/// itself and its download servers (for example `us.aws.cdn.hf.co`).
+/// The Kotlin downloader has the same list (checked by CI).
+pub const DOWNLOAD_DOMAINS: [&str; 2] = ["huggingface.co", "hf.co"];
 
-/// True only for `huggingface.co` and its download servers (`*.hf.co`).
-/// Downloads check every redirect against this.
+/// True only for Hugging Face hosts (see [`DOWNLOAD_DOMAINS`]). Downloads
+/// check every redirect against this.
 pub fn is_allowed_download_host(host: &str) -> bool {
     let host = host.to_ascii_lowercase();
-    if host == DOWNLOAD_HOST {
-        return true;
-    }
-    match host.strip_suffix(DOWNLOAD_SERVER_DOMAIN) {
-        Some(prefix) => {
-            prefix.ends_with('.')
-                && prefix.len() > 1
-                && prefix[..prefix.len() - 1].split('.').all(|label| {
+    DOWNLOAD_DOMAINS.iter().any(|domain| {
+        if host == *domain {
+            return true;
+        }
+        match host.strip_suffix(domain) {
+            Some(prefix) if prefix.len() > 1 && prefix.ends_with('.') => prefix
+                [..prefix.len() - 1]
+                .split('.')
+                .all(|label| {
                     !label.is_empty()
                         && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-                })
+                }),
+            _ => false,
         }
-        None => false,
-    }
+    })
 }
 
 /// One file to download.
@@ -398,7 +402,8 @@ mod tests {
         assert!(is_allowed_download_host("cas-bridge.xethub.hf.co"));
         assert!(is_allowed_download_host("us.aws.cdn.hf.co"));
         assert!(is_allowed_download_host("CDN-LFS.HF.CO"));
-        assert!(!is_allowed_download_host("hf.co"));
+        assert!(is_allowed_download_host("hf.co"));
+        assert!(is_allowed_download_host("cdn-lfs.huggingface.co"));
         assert!(!is_allowed_download_host("evilhf.co"));
         assert!(!is_allowed_download_host("huggingface.co.evil.com"));
         assert!(!is_allowed_download_host("x.huggingface.com"));

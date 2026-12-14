@@ -37,7 +37,7 @@ Revisit when the real encoder is added.
 cargo-ndk builds `libstoryfilm.so` for arm64-v8a with NDK r30 (16 KB pages
 by default); Gradle packages it with a tiny Kotlin `NativeActivity`
 subclass. CI checks 16 KB alignment of every `.so` and of the APK, and that
-the APK has no INTERNET permission. minSdk 26 (Android 8), target 36.
+the APK asks for no permission except INTERNET (D15). minSdk 28 (Android 9, since D13), target 36.
 
 ## D6. Slint renderer
 
@@ -92,3 +92,10 @@ runtime in NDK r28 does not have it, so Android refused to load
 `libstoryfilm.so`. `ci/check-native-lib.py` found it in both arm64 and
 x86_64 builds. NDK r29 lacks it too. Fix: build with NDK r30. CI now fails if any symbol is
 missing, so this cannot ship again unnoticed.
+
+## D13. Android 9 or newer (minSdk 28)
+
+stable-diffusion.cpp uses `posix_spawn`, which Android only has from
+Android 9 (API 28). The engine cannot be built for Android 8. Android 9 is
+from 2018; almost every phone in use runs it or newer. StoryFilm never
+starts other programs; the code is there but unused.

@@ -4,7 +4,7 @@
 set -euo pipefail
 ABI="$1"
 OUT="$2"
-API=26 # minSdk
+API=28 # minSdk (Android 9), see D13
 case "$ABI" in
   arm64-v8a) TRIPLE=aarch64-linux-android ;;
   x86_64) TRIPLE=x86_64-linux-android ;;
