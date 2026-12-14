@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Builds and checks a debug APK for one ABI.
+# Usage: ci/build-apk.sh <arm64-v8a|x86_64> <output.apk>
+set -euo pipefail
+ABI="$1"
+OUT="$2"
+API=26 # minSdk
+case "$ABI" in
+  arm64-v8a) TRIPLE=aarch64-linux-android ;;
+  x86_64) TRIPLE=x86_64-linux-android ;;
+  *) echo "unknown ABI $ABI"; exit 1 ;;
+esac
+JNI=android/app/src/main/jniLibs
+BT="$ANDROID_HOME/build-tools/36.0.0"
+
+echo "::group::Rust library for $ABI"
+rm -rf "$JNI"
+cargo ndk -t "$ABI" --platform "$API" -o "$JNI" build -p storyfilm-app --release --locked
+ls -la "$JNI/$ABI"
+echo "::endgroup::"
+
+python3 ci/check-native-lib.py "$JNI/$ABI/libstoryfilm.so" "$ANDROID_NDK_HOME" "$TRIPLE" "$API"
+
+echo "::group::Gradle"
+(cd android && gradle --no-daemon assembleDebug -PstoryfilmAbis="$ABI")
+echo "::endgroup::"
+
+APK=android/app/build/outputs/apk/debug/app-debug.apk
+"$BT/zipalign" -c -P 16 -v 4 "$APK" | tail -1
+if "$BT/aapt2" dump permissions "$APK" | grep -q "android.permission.INTERNET"; then
+  echo "::error::The APK asks for INTERNET. StoryFilm must work offline."
+  exit 1
+fi
+"$BT/aapt2" dump badging "$APK" | grep -E "^package|sdkVersion|native-code|launchable-activity"
+"$BT/apksigner" verify --print-certs "$APK" | grep -E "Signer #1 certificate (DN|SHA-256)"
+mkdir -p "$(dirname "$OUT")"
+cp "$APK" "$OUT"
+ls -la "$OUT"
