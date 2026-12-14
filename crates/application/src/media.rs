@@ -45,8 +45,9 @@ impl Audio {
     }
 }
 
-/// Caption letters drawn by a text engine: RGBA with straight alpha, rows
-/// top to bottom. Transparent where there are no letters.
+/// Caption letters drawn by a text engine: RGBA with premultiplied alpha
+/// (as Android draws it), rows top to bottom. Transparent where there are
+/// no letters.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Caption {
     pub width: u32,

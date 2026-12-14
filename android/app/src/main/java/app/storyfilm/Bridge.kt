@@ -38,6 +38,23 @@ object Bridge {
                 "download_start" -> Downloader.start(app, args)
                 "download_status" -> Downloader.status(args.getString("id"))
                 "download_cancel" -> Downloader.cancel(args.getString("id"))
+                "encoder_begin" -> FilmEncoder.begin(args)
+                "encoder_finish" -> FilmEncoder.finish(args)
+                "encoder_cancel" -> FilmEncoder.cancel(args)
+                "film_join" -> FilmEncoder.join(args)
+                "video_probe" -> FilmEncoder.probe(args)
+                "caption" -> Captions.paint(args)
+                "caption_check" -> Captions.check()
+                "pick_pictures" -> Pictures.pick(app, args)
+                "pick_status" -> Pictures.status()
+                "play_video" -> FilmFiles.play(app, args)
+                "share_video" -> FilmFiles.share(app, args)
+                "save_video" -> FilmFiles.save(app, args)
+                "save_status" -> FilmFiles.saveStatus()
+                "film_service_start" -> RenderService.start(app, args)
+                "film_service_update" -> RenderService.update(app, args)
+                "film_service_stop" -> RenderService.stop(app, args)
+                "ask_notifications" -> askNotifications(app)
                 else -> throw IllegalArgumentException("unknown command $command")
             }
             JSONObject().put("ok", result).toString()
@@ -130,6 +147,19 @@ object Bridge {
             .put("rss_kb", e.rss)
             .put("importance", e.importance)
             .put("description", e.description ?: "")
+    }
+
+    /**
+     * Asks once for permission to show the film progress notification
+     * (Android 13+). Rendering works without it; only the notice is hidden.
+     */
+    private fun askNotifications(app: StoryFilmApp): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return true
+        val perm = android.Manifest.permission.POST_NOTIFICATIONS
+        if (app.checkSelfPermission(perm) == android.content.pm.PackageManager.PERMISSION_GRANTED) return true
+        val activity = app.currentActivity() ?: return false
+        activity.runOnUiThread { activity.requestPermissions(arrayOf(perm), 4103) }
+        return false
     }
 
     /** Runs [work] on Android's main thread and waits (at most 5 s). */

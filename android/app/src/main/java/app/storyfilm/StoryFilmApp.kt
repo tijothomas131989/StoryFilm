@@ -23,6 +23,14 @@ class StoryFilmApp : Application() {
     @Suppress("unused")
     fun bridge(command: String, json: String): String = Bridge.call(this, command, json)
 
+    /**
+     * One video frame from Rust (RGB bytes, read in place, not copied).
+     * Kept apart from [bridge] because it runs 30 times a second.
+     */
+    @Suppress("unused")
+    fun encodeFrame(handle: Int, rgb: java.nio.ByteBuffer, ptsUs: Long): String? =
+        FilmEncoder.frame(handle, rgb, ptsUs)
+
     override fun onCreate() {
         super.onCreate()
         if (isCrashProcess()) return

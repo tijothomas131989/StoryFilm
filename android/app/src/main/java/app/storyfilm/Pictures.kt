@@ -1,0 +1,169 @@
+package app.storyfilm
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ImageDecoder
+import android.graphics.Paint
+import android.graphics.Rect
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * Lets the person pick pictures from the gallery (Android's photo picker:
+ * no permission needed, and the app sees only the chosen pictures).
+ * Each picture is turned upright, scaled to cover a 1280×720 frame and
+ * saved in the app's own picture format (SFIM) for Rust.
+ */
+object Pictures {
+    const val REQUEST = 4101
+    private const val FRAME_W = 1280
+    private const val FRAME_H = 720
+
+    private val lock = Any()
+    private var state = "idle"
+    private var files = JSONArray()
+    private var error: String? = null
+    private var dir: File? = null
+
+    /** {"dir", "max"}: opens the picker. Poll [status] for the result. */
+    fun pick(app: StoryFilmApp, args: JSONObject): Boolean {
+        val activity = app.currentActivity() ?: throw IllegalStateException("open StoryFilm first")
+        val max = args.optInt("max", 6).coerceAtLeast(1)
+        synchronized(lock) {
+            state = "picking"
+            files = JSONArray()
+            error = null
+            dir = File(args.getString("dir"))
+        }
+        activity.runOnUiThread {
+            try {
+                activity.startActivityForResult(intent(max), REQUEST)
+            } catch (t: Throwable) {
+                fail("The gallery did not open: ${t.message}")
+            }
+        }
+        return true
+    }
+
+    private fun intent(max: Int): Intent =
+        if (Build.VERSION.SDK_INT >= 33) {
+            Intent(MediaStore.ACTION_PICK_IMAGES).apply {
+                type = "image/*"
+                val limit = minOf(max, MediaStore.getPickImagesMaxLimit())
+                if (limit > 1) putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, limit)
+            }
+        } else {
+            Intent(Intent.ACTION_GET_CONTENT).apply {
+                type = "image/*"
+                addCategory(Intent.CATEGORY_OPENABLE)
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, max > 1)
+            }
+        }
+
+    fun status(): JSONObject = synchronized(lock) {
+        JSONObject().put("state", state).put("files", files).put("error", error ?: JSONObject.NULL)
+    }
+
+    private fun fail(message: String) = synchronized(lock) {
+        state = "failed"
+        error = message
+    }
+
+    /** From MainActivity.onActivityResult. */
+    fun onResult(activity: Activity, resultCode: Int, data: Intent?) {
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            synchronized(lock) { state = "cancelled" }
+            return
+        }
+        val uris = mutableListOf<Uri>()
+        data.clipData?.let { clip -> for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri) }
+        if (uris.isEmpty()) data.data?.let { uris.add(it) }
+        val target = synchronized(lock) {
+            state = "reading"
+            dir
+        } ?: return fail("no folder for pictures")
+        val resolver = activity.applicationContext.contentResolver
+        Thread {
+            val saved = JSONArray()
+            val problems = mutableListOf<String>()
+            target.mkdirs()
+            val stamp = System.currentTimeMillis()
+            for ((i, uri) in uris.withIndex()) {
+                try {
+                    val file = File(target, "picked-$stamp-$i.img")
+                    save(ImageDecoder.createSource(resolver, uri), file)
+                    saved.put(file.path)
+                } catch (t: Throwable) {
+                    problems.add("picture ${i + 1}: ${t.message ?: t.javaClass.simpleName}")
+                }
+            }
+            synchronized(lock) {
+                files = saved
+                state = if (saved.length() > 0) "done" else "failed"
+                error = if (problems.isEmpty()) null else "Some pictures could not be read (${problems.joinToString("; ")})"
+            }
+        }.start()
+    }
+
+    /** Decodes upright, scales to cover 1280×720 and writes SFIM. */
+    private fun save(source: ImageDecoder.Source, file: File) {
+        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            // Decode no bigger than needed (saves memory on big photos).
+            val w = info.size.width
+            val h = info.size.height
+            var sample = 1
+            while (w / (sample * 2) >= FRAME_W && h / (sample * 2) >= FRAME_H) sample *= 2
+            decoder.setTargetSampleSize(sample)
+        }
+        try {
+            val scale = maxOf(FRAME_W.toFloat() / bitmap.width, FRAME_H.toFloat() / bitmap.height).coerceAtMost(1f)
+            val w = maxOf(1, (bitmap.width * scale).toInt())
+            val h = maxOf(1, (bitmap.height * scale).toInt())
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            Canvas(out).drawBitmap(
+                bitmap, null, Rect(0, 0, w, h),
+                Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG),
+            )
+            writeSfim(out, file)
+            out.recycle()
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    /** "SFIM", width and height (little-endian), then RGB bytes. */
+    fun writeSfim(bitmap: Bitmap, file: File) {
+        val w = bitmap.width
+        val h = bitmap.height
+        val row = IntArray(w)
+        val tmp = File(file.path + ".part")
+        FileOutputStream(tmp).use { stream ->
+            val header = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN)
+            header.put("SFIM".toByteArray()).putInt(w).putInt(h)
+            stream.write(header.array())
+            val rgb = ByteArray(w * 3)
+            for (y in 0 until h) {
+                bitmap.getPixels(row, 0, w, 0, y, w, 1)
+                for (x in 0 until w) {
+                    val c = row[x]
+                    rgb[x * 3] = (c shr 16).toByte()
+                    rgb[x * 3 + 1] = (c shr 8).toByte()
+                    rgb[x * 3 + 2] = c.toByte()
+                }
+                stream.write(rgb)
+            }
+            stream.fd.sync()
+        }
+        if (!tmp.renameTo(file)) throw IllegalStateException("could not save the picture")
+    }
+}

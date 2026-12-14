@@ -186,6 +186,14 @@ pub trait Platform: Send + Sync {
     fn download_start(&self, file: &ModelFile, dest: &Path) -> Result<DownloadStatus, String>;
     fn download_status(&self, id: &str) -> Result<DownloadStatus, String>;
     fn download_cancel(&self, id: &str);
+    /// Any other bridge command; returns its `ok` value.
+    fn bridge(&self, command: &str, _args: Value) -> Result<Value, String> {
+        Err(format!("{command} works on the phone only."))
+    }
+    /// Hands one RGB frame to video clip `handle` (see `FilmEncoder.kt`).
+    fn encode_frame(&self, _handle: i32, _rgb: &[u8], _pts_us: i64) -> Result<(), String> {
+        Err("The video encoder works on the phone only.".into())
+    }
 }
 
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -268,6 +276,50 @@ mod android {
         answer(&call(command, &args)?)
     }
 
+    /// Calls `StoryFilmApp.encodeFrame(handle, rgb, ptsUs)`. The frame is
+    /// lent to Java as a direct buffer: no copy.
+    fn encode_frame(handle: i32, rgb: &[u8], pts_us: i64) -> Result<(), String> {
+        let ctx = ndk_context::android_context();
+        // SAFETY: as in `call`.
+        let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) };
+        let reply = vm.attach_current_thread(|env| -> jni::errors::Result<Option<String>> {
+            env.with_local_frame(8, |env| -> jni::errors::Result<Option<String>> {
+                // SAFETY: as in `call`.
+                let app = unsafe { JObject::from_raw(env, ctx.context().cast()) };
+                // SAFETY: `rgb` outlives this call, and Java only reads it
+                // during the call (FilmEncoder uploads it to a texture and
+                // keeps no reference).
+                let buffer =
+                    unsafe { env.new_direct_byte_buffer(rgb.as_ptr().cast_mut(), rgb.len())? };
+                let reply = env.call_method(
+                    &app,
+                    jni_str!("encodeFrame"),
+                    jni_sig!("(ILjava/nio/ByteBuffer;J)Ljava/lang/String;"),
+                    &[
+                        JValue::Int(handle),
+                        JValue::Object(&buffer),
+                        JValue::Long(pts_us),
+                    ],
+                );
+                if env.exception_check() {
+                    env.exception_describe();
+                    env.exception_clear();
+                }
+                let reply = reply?.l()?;
+                if reply.is_null() {
+                    return Ok(None);
+                }
+                let reply = env.cast_local::<JString>(reply)?;
+                reply.try_to_string(env).map(Some)
+            })
+        });
+        match reply {
+            Ok(None) => Ok(()),
+            Ok(Some(error)) => Err(error),
+            Err(e) => Err(format!("Android call encodeFrame failed: {e}")),
+        }
+    }
+
     impl Platform for AndroidPlatform {
         fn device(&self) -> Result<DeviceReport, String> {
             ask("device", json!({}))
@@ -300,6 +352,12 @@ mod android {
         }
         fn download_cancel(&self, id: &str) {
             let _ = ask::<DownloadStatus>("download_cancel", json!({ "id": id }));
+        }
+        fn bridge(&self, command: &str, args: Value) -> Result<Value, String> {
+            ask(command, args)
+        }
+        fn encode_frame(&self, handle: i32, rgb: &[u8], pts_us: i64) -> Result<(), String> {
+            encode_frame(handle, rgb, pts_us)
         }
     }
 }

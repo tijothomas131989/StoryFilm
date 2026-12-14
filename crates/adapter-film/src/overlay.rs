@@ -97,7 +97,7 @@ pub fn caption_top(frame_h: u32, caption_h: u32) -> u32 {
     frame_h.saturating_sub(frame_h * 6 / 100 + caption_h)
 }
 
-/// Draws `cap` (straight alpha) centred near the bottom, at `alpha` 0 to 1.
+/// Draws `cap` (premultiplied alpha) centred near the bottom, at `alpha` 0 to 1.
 pub fn caption(rgb: &mut [u8], w: u32, h: u32, cap: &Caption, alpha: f32) {
     let alpha = (alpha.clamp(0.0, 1.0) * 256.0) as u32;
     if alpha == 0 || cap.width == 0 || cap.height == 0 {
@@ -125,10 +125,11 @@ pub fn caption(rgb: &mut [u8], w: u32, h: u32, cap: &Caption, alpha: f32) {
             if a == 0 {
                 continue;
             }
+            // Premultiplied: colour already carries its alpha.
             for c in 0..3 {
                 let v = u32::from(d[c]);
-                let t = u32::from(s[c]);
-                d[c] = ((v * (255 - a) + t * a + 127) / 255) as u8;
+                let t = (u32::from(s[c]) * alpha) >> 8;
+                d[c] = ((v * (255 - a) + 127) / 255 + t).min(255) as u8;
             }
         }
     }

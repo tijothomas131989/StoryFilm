@@ -46,10 +46,17 @@ echo "::endgroup::"
 APK=android/app/build/outputs/apk/debug/app-debug.apk
 "$BT/zipalign" -c -P 16 -v 4 "$APK" | tail -1
 # Only these permissions. INTERNET is for downloading models, voices and
-# fonts (ci/check-network-rule.py keeps it to the downloader).
+# fonts (ci/check-network-rule.py keeps it to the downloader). The rest
+# keep film making going in the background with a progress notification
+# (RenderService.kt, docs/DECISIONS.md D21).
 PERMS=$("$BT/aapt2" dump permissions "$APK" | sed -n "s/^uses-permission: name='\(.*\)'.*/\1/p" | sort)
 echo "Permissions: $(echo $PERMS)"
-ALLOWED="android.permission.INTERNET"
+ALLOWED="android.permission.INTERNET
+android.permission.FOREGROUND_SERVICE
+android.permission.FOREGROUND_SERVICE_DATA_SYNC
+android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING
+android.permission.POST_NOTIFICATIONS
+android.permission.WAKE_LOCK"
 for p in $PERMS; do
   if ! grep -qx "$p" <<< "$ALLOWED"; then
     echo "::error::The APK asks for $p, which StoryFilm does not need."
