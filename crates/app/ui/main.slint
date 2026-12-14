@@ -1,12 +1,13 @@
 // StoryFilm's screen: a top bar, the page, and bottom navigation between
-// "Make a film" (film.slint) and the speed test. Shared pieces and colours
+// "Make a film" (film.slint), "Models" (models.slint) and the speed test. Shared pieces and colours
 // are in theme.slint.
 
 import { AboutSlint } from "std-widgets.slint";
 import { Film, FilmPage, ShotRow } from "film.slint";
+import { ModelItem, Models, ModelsPage } from "models.slint";
 import { AppButton, Bar, Body, Card, Hint, NavBar, Page, Theme, Title, TopBar } from "theme.slint";
 
-export { Film, ShotRow }
+export { Film, ShotRow, ModelItem, Models }
 
 export struct ModelRow {
     id: string,
@@ -127,7 +128,7 @@ export component MainWindow inherits Window {
     preferred-width: 400px;
     preferred-height: 800px;
 
-    // 0 make a film, 1 speed test
+    // 0 make a film, 1 speed test, 2 models
     in-out property <int> page: 0;
 
     in property <string> device-text: "Reading the phone…";
@@ -155,11 +156,15 @@ export component MainWindow inherits Window {
         padding-right: root.safe-area-insets.right;
 
         TopBar {
-            title: root.page == 0 ? "Make a film" : "Speed test";
+            title: root.page == 0 ? "Make a film" : root.page == 2 ? "Models" : "Speed test";
             inset: root.safe-area-insets.top;
         }
 
         if root.page == 0: FilmPage {
+            vertical-stretch: 1;
+        }
+
+        if root.page == 2: ModelsPage {
             vertical-stretch: 1;
         }
 

@@ -1,0 +1,188 @@
+// The Models page: the "StoryFilm Models" folder and, per model,
+// Download, Use from phone, Save to phone, Load to RAM, Unload, Delete.
+
+import { AppButton, Bar, Body, Card, Hint, Page, Theme, Title } from "theme.slint";
+
+export struct ModelItem {
+    id: string,
+    name: string,
+    size: string,
+    state: string,
+    on-phone: bool,
+    has-files: bool,
+    can-save: bool,
+    loaded: bool,
+    problem: bool,
+}
+
+export global Models {
+    in property <[ModelItem]> items;
+    in property <bool> folder-picked;
+    in property <string> folder-text: "Looking for your models…";
+    in property <int> to-move;
+    in property <string> to-move-text;
+    // Another heavy job runs (a film, a picture, the speed test).
+    in property <string> other-busy;
+    in property <bool> job-running;
+    in property <string> job-title;
+    in property <float> job-progress: -1;
+    in property <string> job-detail;
+    in property <string> job-result;
+    in property <bool> job-failed;
+    // The model whose Delete was tapped once (a second tap deletes).
+    in-out property <string> confirm-delete;
+
+    callback pick-folder();
+    callback move-downloads();
+    callback download(string);
+    callback use-from-phone();
+    callback save-to-phone(string);
+    callback load(string);
+    callback unload();
+    callback delete(string);
+    callback stop();
+}
+
+// Two to a row, the same width.
+component PairButton inherits AppButton {
+    preferred-width: 100px;
+}
+
+component ModelCard inherits Card {
+    in property <ModelItem> item;
+    in property <bool> free;
+    property <bool> confirming: Models.confirm-delete == root.item.id;
+
+    HorizontalLayout {
+        spacing: 8px;
+        Title {
+            text: root.item.name;
+            horizontal-stretch: 1;
+        }
+        Hint {
+            text: root.item.size;
+            horizontal-stretch: 0;
+            vertical-alignment: center;
+        }
+    }
+    Body {
+        text: root.item.state;
+        color: root.item.problem ? Theme.error : Theme.text;
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        PairButton {
+            text: "Download";
+            kind: root.item.on-phone ? "outline" : "filled";
+            enabled: root.free && !root.item.on-phone;
+            clicked => {
+                Models.download(root.item.id);
+            }
+        }
+        PairButton {
+            text: "Use from phone";
+            kind: "outline";
+            enabled: root.free;
+            clicked => {
+                Models.use-from-phone();
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        PairButton {
+            text: "Save to phone";
+            kind: "outline";
+            enabled: root.free && root.item.can-save && Models.folder-picked;
+            clicked => {
+                Models.save-to-phone(root.item.id);
+            }
+        }
+        PairButton {
+            text: "Load to RAM";
+            kind: "outline";
+            enabled: root.free && root.item.on-phone && !root.item.loaded && !root.item.problem;
+            clicked => {
+                Models.load(root.item.id);
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 8px;
+        PairButton {
+            text: "Unload";
+            kind: "outline";
+            enabled: root.free && root.item.loaded;
+            clicked => {
+                Models.unload();
+            }
+        }
+        PairButton {
+            text: root.confirming ? "Tap again to delete" : "Delete";
+            kind: root.confirming ? "filled" : "outline";
+            enabled: root.free && root.item.has-files;
+            clicked => {
+                if root.confirming {
+                    Models.confirm-delete = "";
+                    Models.delete(root.item.id);
+                } else {
+                    Models.confirm-delete = root.item.id;
+                }
+            }
+        }
+    }
+}
+
+export component ModelsPage inherits Page {
+    property <bool> free: !Models.job-running && Models.other-busy == "";
+
+    Card {
+        Title { text: "Models folder"; }
+        Body { text: Models.folder-text; }
+        AppButton {
+            text: Models.folder-picked ? "Pick another folder" : "Pick folder";
+            kind: Models.folder-picked ? "outline" : "filled";
+            enabled: root.free;
+            clicked => {
+                Models.pick-folder();
+            }
+        }
+        if Models.to-move > 0: Hint { text: Models.to-move-text; }
+        if Models.to-move > 0: AppButton {
+            text: "Move my downloads";
+            kind: "filled";
+            enabled: root.free && Models.folder-picked;
+            clicked => {
+                Models.move-downloads();
+            }
+        }
+        if Models.to-move > 0 && !Models.folder-picked: Hint { text: "Pick the folder first. Nothing is downloaded again: each file is copied, checked, then removed from the app's storage."; }
+    }
+
+    if Models.other-busy != "": Hint { text: Models.other-busy; }
+
+    if Models.job-running || Models.job-result != "": Card {
+        tint: Theme.surface-high;
+        Title { text: Models.job-running ? Models.job-title : "Last action"; }
+        if Models.job-running && Models.job-progress >= 0: Bar { value: Models.job-progress; }
+        if Models.job-running && Models.job-detail != "": Hint { text: Models.job-detail; }
+        if !Models.job-running: Body {
+            text: Models.job-result;
+            color: Models.job-failed ? Theme.error : Theme.text;
+        }
+        if Models.job-running: AppButton {
+            text: "Stop";
+            kind: "outline";
+            clicked => {
+                Models.stop();
+            }
+        }
+    }
+
+    Hint { text: "Every file's checksum is checked before it is used. One model is in memory at a time. Downloads come only from Hugging Face; your stories never leave the phone."; }
+
+    for m in Models.items: ModelCard {
+        item: m;
+        free: root.free;
+    }
+}

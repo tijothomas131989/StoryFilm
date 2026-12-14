@@ -35,6 +35,11 @@ pub fn claim(what: &'static str) -> Result<Claim, String> {
     }
 }
 
+/// What runs now, in words ("a film is being made").
+pub fn current() -> Option<&'static str> {
+    *slot()
+}
+
 /// Tests that start the film or the painter share this lock, because
 /// those use the one slot.
 #[cfg(test)]

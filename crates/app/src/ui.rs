@@ -1,5 +1,6 @@
-//! Builds the screen and connects its two pages: "Make a film"
-//! ([`crate::film_ui`]) and the speed test ([`crate::speed_ui`]).
+//! Builds the screen and connects its pages: "Make a film"
+//! ([`crate::film_ui`]), Models ([`crate::models_ui`]) and the speed test
+//! ([`crate::speed_ui`]).
 
 use std::path::PathBuf;
 
@@ -23,5 +24,6 @@ pub fn setup(root: PathBuf) -> Result<MainWindow, slint::PlatformError> {
     let ui = MainWindow::new()?;
     crate::speed_ui::connect(&ui, &root);
     crate::film_ui::connect(&ui, &root, crate::platform::current());
+    crate::models_ui::connect(&ui, &root, crate::platform::current());
     Ok(ui)
 }

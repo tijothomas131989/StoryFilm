@@ -105,6 +105,16 @@ fn screens_draw_and_a_film_is_made() {
     );
     save("1-speed-test.png", &speed);
 
+    // The Models page: the folder card and every model with its buttons.
+    ui.set_page(2);
+    let models_page = capture(&window);
+    let m = ui.global::<storyfilm::Models>();
+    assert_eq!(m.get_items().row_count(), 5, "every model is listed");
+    assert!(!m.get_folder_picked());
+    assert!(m.get_folder_text().contains("Pick a folder"));
+    assert_ne!(models_page.rgb, speed.rgb, "the Models tab shows its page");
+    save("1b-models.png", &models_page);
+
     // The test pictures on the film page, each with its own choices.
     ui.set_page(0);
     let film = ui.global::<Film>();

@@ -66,6 +66,15 @@ fn set_detail(progress: f32, detail: String) {
     j.detail = detail;
 }
 
+/// Shows `words` as the last action's outcome (when no job runs).
+pub fn note(words: String, failed: bool) {
+    let mut j = job_lock();
+    if !j.running {
+        j.result = words;
+        j.failed = failed;
+    }
+}
+
 /// Stops the running job (it keeps what is done).
 pub fn stop_job() {
     if let Some(s) = STOP.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
@@ -172,6 +181,8 @@ pub struct ModelView {
     /// Where it is and whether its checksum was checked.
     pub state: String,
     pub on_phone: bool,
+    /// Some file (or part of one) is on the phone.
+    pub has_files: bool,
     /// Some file is not in the folder yet.
     pub can_save: bool,
     pub loaded: bool,
@@ -249,6 +260,7 @@ fn model_view(c: &Candidate, scan: &Scan, loaded: Option<&resident::Info>) -> Mo
         ),
         state,
         on_phone,
+        has_files: states.iter().any(|s| s.have() > 0 || s.in_app.is_some()),
         can_save,
         loaded: is_loaded,
         problem,

@@ -278,7 +278,7 @@ component NavItem inherits Rectangle {
     }
 }
 
-// Bottom navigation between the app's two pages.
+// Bottom navigation between the app's pages.
 export component NavBar inherits Rectangle {
     in-out property <int> page;
     in property <length> inset;
@@ -293,6 +293,15 @@ export component NavBar inherits Rectangle {
             selected: root.page == 0;
             clicked => {
                 root.page = 0;
+            }
+        }
+        NavItem {
+            label: "Models";
+            // A stack of three boxes.
+            icon: "M4 5 L20 5 L20 9 L4 9 Z M4 11 L20 11 L20 15 L4 15 Z M4 17 L20 17 L20 21 L4 21 Z";
+            selected: root.page == 2;
+            clicked => {
+                root.page = 2;
             }
         }
         NavItem {
