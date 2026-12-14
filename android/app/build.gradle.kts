@@ -17,8 +17,12 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        // arm64-v8a for phones. CI's emulator test passes
+        // -PstoryfilmAbis=x86_64 to build for the x86_64 emulator.
+        val abis = (project.findProperty("storyfilmAbis") as String?)
+            ?.split(",")?.map { it.trim() } ?: listOf("arm64-v8a")
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            abiFilters += abis
         }
     }
 
