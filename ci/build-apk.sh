@@ -36,7 +36,7 @@ done
 echo "::group::Gradle"
 # Maven Central sometimes answers "429 Too Many Requests". Try 3 times.
 for attempt in 1 2 3; do
-  if (cd android && gradle --no-daemon assembleDebug -PstoryfilmAbis="$ABI"); then break; fi
+  if (cd android && gradle --no-daemon assembleDebug :app:mergeReleaseAssets -PstoryfilmAbis="$ABI"); then break; fi
   [ "$attempt" = 3 ] && { echo "::error::Gradle failed 3 times"; exit 1; }
   echo "::warning::Gradle failed (attempt $attempt). Waiting, then trying again."
   sleep $((attempt * 60))
@@ -44,6 +44,19 @@ done
 echo "::endgroup::"
 
 APK=android/app/build/outputs/apk/debug/app-debug.apk
+# The test photos live in src/debug: in the test build, never in a
+# release (D29).
+if ! unzip -l "$APK" | grep -q "assets/testpics/photo-test-0.jpg"; then
+  echo "::error::The test build is missing its test photos."
+  exit 1
+fi
+REL=android/app/build/intermediates/assets/release
+[ -d "$REL" ] || { echo "::error::Release assets were not merged ($REL)."; exit 1; }
+if find "$REL" -path "*testpics*" | grep -q .; then
+  echo "::error::The test photos would go into the release build."
+  exit 1
+fi
+echo "Test photos: in the test build, not in a release."
 "$BT/zipalign" -c -P 16 -v 4 "$APK" | tail -1
 # Only these permissions. INTERNET is for downloading models, voices and
 # fonts (ci/check-network-rule.py keeps it to the downloader). The rest

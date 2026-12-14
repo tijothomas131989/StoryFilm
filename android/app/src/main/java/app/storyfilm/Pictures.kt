@@ -143,8 +143,9 @@ object Pictures {
     }
 
     /**
-     * The test pictures shipped in the app (assets/testpics/photo-test-N.jpg),
-     * written once as SFIM into `dir`. Returns their paths, in order.
+     * The test pictures shipped in the test build (src/debug/assets/testpics/
+     * photo-test-N.jpg), written once as SFIM into `dir`. Returns their paths,
+     * in order; none in a release build, which then uses drawn pictures.
      */
     fun testPictures(app: StoryFilmApp, args: JSONObject): JSONArray {
         val dir = File(args.getString("dir"))

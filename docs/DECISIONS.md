@@ -337,9 +337,9 @@ lean them gently:
 
 The three test-film pictures are photos painted with Realistic Vision
 on the build machine (village road, backwaters, house at dusk), shipped
-as small JPEGs in the APK (`android/app/src/main/assets/testpics/`,
-about 0.2 MB) and decoded by Android. The build machine's tests keep the
-drawn pictures. The emulator test checks the photos are used. Like
+as small JPEGs in the test APK (`android/app/src/debug/assets/testpics/`,
+about 0.2 MB; never in a release build, see D29) and decoded by
+Android. The build machine's tests keep the drawn pictures. The emulator test checks the photos are used. Like
 Realistic Vision itself, these are for testing only (D17).
 
 ## D27. Realistic Vision on the owner's phone
@@ -398,3 +398,21 @@ camera moves (2.5D parallax). Not built yet; estimate:
 - Limits: moves must stay small, or the edges of near things stretch.
   Filling in what was hidden behind them properly needs an in-painting
   model (another 2 GB and minutes per picture): not worth it now.
+
+## D29. Paint: Draft and Full; test photos only in the test build (2026-12-14)
+
+- The Paint card has a Draft / Full switch. **Draft is the default**:
+  576×320 painted, the middle 568×320 kept (16:9). On the build machine
+  it took 2 min instead of 4 to 5 for Full (768×448, kept 768×432). The
+  film's sharp upscaler enlarges it to 720p, a little softer. Full is
+  for a picture worth waiting for. The choice is not saved: every start
+  is Draft.
+- Both sizes are multiples of 64, as Stable Diffusion 1.5 needs.
+- The screen line and Copy results say Draft or Full. Pictures painted
+  before this (no quality saved) read as Full, which they were.
+- The three test photos moved to `android/app/src/debug/assets/`, so
+  only the test build (debug) has them. A release build has none, and
+  "Try with 3 test pictures" uses drawn pictures there. `ci/build-apk.sh`
+  checks both: the test APK has the photos, the merged release assets
+  do not.
+- GPU and depth movement wait for the owner's phone results (D27, D28).
