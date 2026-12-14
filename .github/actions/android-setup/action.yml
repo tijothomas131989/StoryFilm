@@ -21,6 +21,8 @@ runs:
     - uses: gradle/actions/setup-gradle@v4
       with:
         gradle-version: "8.13"
+        # Save downloads on branches too, so Maven Central is asked less.
+        cache-read-only: false
 
     - name: Rust toolchain (version from rust-toolchain.toml)
       shell: bash

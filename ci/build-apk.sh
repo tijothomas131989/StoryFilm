@@ -22,7 +22,13 @@ echo "::endgroup::"
 python3 ci/check-native-lib.py "$JNI/$ABI/libstoryfilm.so" "$ANDROID_NDK_HOME" "$TRIPLE" "$API"
 
 echo "::group::Gradle"
-(cd android && gradle --no-daemon assembleDebug -PstoryfilmAbis="$ABI")
+# Maven Central sometimes answers "429 Too Many Requests". Try 3 times.
+for attempt in 1 2 3; do
+  if (cd android && gradle --no-daemon assembleDebug -PstoryfilmAbis="$ABI"); then break; fi
+  [ "$attempt" = 3 ] && { echo "::error::Gradle failed 3 times"; exit 1; }
+  echo "::warning::Gradle failed (attempt $attempt). Waiting, then trying again."
+  sleep $((attempt * 60))
+done
 echo "::endgroup::"
 
 APK=android/app/build/outputs/apk/debug/app-debug.apk
