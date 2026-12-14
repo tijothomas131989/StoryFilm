@@ -475,3 +475,35 @@ height, so heads near the top were cut off.
   3 shots, one with a child, before choosing.
 - Prices and child rules come from web search; the providers' own pages
   could not be opened from the build machine. Check them before building.
+
+## D32. Model manager: the owner's folder, files used in place (2026-12-14)
+
+- Models live in a folder the owner picks through Android's folder picker
+  (Storage Access Framework), suggested as "StoryFilm Models" in the
+  phone's main storage. The app keeps a lasting permission to it. Files
+  there are the owner's, so they survive uninstall; after a reinstall the
+  owner picks the folder again. No storage permission is needed.
+- "Use from phone" links single files anywhere on the phone (same picker,
+  files instead of a folder). Nothing is copied.
+- Engines read the files where they are: Android hands the app an open
+  file, and the engines get its `/proc/self/fd/N` path. In case Android
+  refuses to open that path again, small native wrappers (Android only)
+  read through the already-open file instead. The log says which way was
+  used ("opened again" or "read through the open file").
+- Order of use when a model is in more than one place: the folder, then a
+  linked file, then the app's own storage (older downloads).
+- Every file's SHA-256 is checked against the catalogue before first use
+  (sha2 crate, MIT OR Apache-2.0). The result is remembered for that file
+  size and change time, so it is not checked again on every start.
+- Moving and saving copy to a ".part" file, check it, rename it, and only
+  then delete the old copy. Downloads go straight into the folder.
+- "Load to RAM" keeps one model in memory; Paint borrows it. One model in
+  memory at a time, as before.
+- The update installs over the old app: same signing key, versionCode 2
+  (0.2.0). Downloads in the app's storage are kept; "Move my downloads"
+  moves them into the folder without downloading again.
+- The emulator test picks the folder through the real picker
+  (`ci/pick-folder.py` taps it), reads a tiny story model with llama.cpp
+  and a tiny picture-model file with stable-diffusion.cpp from the
+  folder, checks a checksum, moves, downloads and deletes a file, then
+  uninstalls the app and checks the files are still there.

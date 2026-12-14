@@ -86,6 +86,21 @@ It works even when the app's main engine cannot load at all.
    **Copy results** copies the render time, file size, memory and heat.
 5. **Stop** keeps the shots already made: **Make film** carries on.
 
+**Models tab**
+
+1. Tap **Pick folder**. Android opens its folder picker at a new folder
+   called **StoryFilm Models**: tap **Use this folder**, then **Allow**.
+   Models in this folder stay when you uninstall the app. After a
+   reinstall, pick the same folder again.
+2. Tap **Move my downloads**: models already in the app move into the
+   folder, checked, with no new download.
+3. Each model has six buttons: **Download** (straight into the folder),
+   **Use from phone** (pick model files you already have; they are used
+   where they are, with no copy), **Save to phone** (move the app's copy
+   into the folder), **Load to RAM**, **Unload**, and **Delete** (tap twice).
+4. Every file's SHA-256 checksum is checked before use; the card says
+   "checked" or what is wrong. Only one model is in memory at a time.
+
 ## See the test results without installing
 
 Each run also opens the app on an Android 15 emulator in the cloud. It
