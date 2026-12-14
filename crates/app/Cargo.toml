@@ -17,6 +17,7 @@ storyfilm-application.workspace = true
 storyfilm-adapter-fake.workspace = true
 storyfilm-adapter-fs.workspace = true
 serde_json.workspace = true
+log = "0.4.35"
 # Slint is used under its Royalty-free licence 2.0, which needs the
 # "Made with Slint" attribution in the app (the AboutSlint panel).
 # On the build server: software renderer (headless screenshots) and
@@ -26,7 +27,6 @@ slint = { version = "1.19.1", default-features = false, features = ["std", "comp
 
 [target.'cfg(target_os = "android")'.dependencies]
 slint = { version = "1.19.1", default-features = false, features = ["std", "compat-1-2", "backend-android-activity-06"] }
-log = "0.4.35"
 android_logger = "0.15.1"
 
 [build-dependencies]

@@ -84,9 +84,15 @@ fn refresh(ui: &MainWindow, app: &App) {
     }
 }
 
-/// Opens the screen and runs until the app closes.
-pub fn run(root: PathBuf) -> Result<(), slint::PlatformError> {
-    setup(root)?.run()
+/// Opens the screen and runs until the app closes. With `autorun`, presses
+/// Run at once (used by the emulator test).
+pub fn run(root: PathBuf, autorun: bool) -> Result<(), slint::PlatformError> {
+    let ui = setup(root)?;
+    if autorun {
+        log::info!("autorun: pressing Run");
+        ui.invoke_run_clicked();
+    }
+    ui.run()
 }
 
 /// Builds the screen, shows the saved state and connects the buttons.
@@ -147,11 +153,13 @@ pub fn setup(root: PathBuf) -> Result<MainWindow, slint::PlatformError> {
                 let started = Instant::now();
                 let mut board = Board::new();
                 let result = demo::run_sample(&root, language, VIDEO, &stop, &mut |event| {
+                    log::info!("job: {event:?}");
                     board.apply(&event);
                     let snapshot = board.clone();
                     let _ = weak.upgrade_in_event_loop(move |ui| ui.set_steps(rows(&snapshot)));
                 });
                 let secs = started.elapsed().as_secs_f32();
+                log::info!("job ended after {secs:.1} s: {result:?}");
                 let status = match &result {
                     Ok(JobOutcome::Finished(film)) => format!(
                         "Done in {secs:.1} s. Test film: {} shots, {:.1} s, {} frames at {}×{}.",
