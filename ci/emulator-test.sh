@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Installs the x86_64 APK on the emulator, opens it, presses Run (through
-# the autorun file), and waits for the test film. Fails on any crash.
-# Saves logcat, screenshots and any crash report in emulator-output/.
+# Installs the x86_64 APK on the emulator and makes the test film (the
+# autorun file presses "Try with 3 test pictures" and "Make film"). While
+# it renders, presses Home: the film must still finish in the background.
+# Then checks the MP4 opens (on the phone and with ffprobe here), and
+# saves it, logcat, screenshots and any crash report in emulator-output/.
 set -uo pipefail
 APK=dist/storyfilm-debug-x86_64.apk
 PKG=app.storyfilm
 OUT=emulator-output
-FILM=files/storyfilm/projects/sample_ml/files/film.json
+LAST=files/storyfilm/film/last.json
+MP4=files/storyfilm/projects/film/files/film.mp4
 mkdir -p "$OUT"
 fail() { echo "::error::$1"; echo "FAIL: $1" >> "$OUT/result.txt"; RESULT=1; }
 RESULT=0
@@ -14,40 +17,58 @@ RESULT=0
 adb wait-for-device
 echo "Emulator: Android $(adb shell getprop ro.build.version.release), $(adb shell getprop ro.product.cpu.abi)" | tee "$OUT/device.txt"
 adb install -r "$APK" || { fail "install failed"; exit 1; }
+adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
 adb logcat -c
 
-# Press Run automatically: the app looks for this file at start.
+# Make the test film automatically: the app looks for this file at start.
 # (adb shell re-splits its arguments, so use one plain command per call.)
 adb shell run-as "$PKG" mkdir -p files
 adb shell run-as "$PKG" touch files/autorun
 adb shell run-as "$PKG" ls -l files/autorun || fail "could not make the autorun file"
 adb shell am start -W -n "$PKG/.LaunchActivity" | tee "$OUT/am-start.txt"
 
+# Leave the app as soon as rendering has started.
+for i in $(seq 1 40); do
+  sleep 1
+  if adb logcat -d | grep -q "film: Started(RenderClips)"; then break; fi
+done
+adb exec-out screencap -p > "$OUT/screen-rendering.png" || true
+adb shell dumpsys notification --noredact > "$OUT/notifications-while-rendering.txt" 2>&1 || true
+adb shell input keyevent KEYCODE_HOME
+echo "Pressed Home while the film renders."
+sleep 2
+adb shell dumpsys activity activities | grep -E "ResumedActivity" > "$OUT/activities-in-background.txt" || true
+
 FINISHED=0
 for i in $(seq 1 100); do
   sleep 3
-  if adb shell run-as "$PKG" ls "$FILM" >/dev/null 2>&1; then
+  if adb shell run-as "$PKG" ls "$LAST" >/dev/null 2>&1; then
     FINISHED=1
-    echo "Test film finished after about $((i * 3)) s."
+    echo "Film finished after about $((i * 3)) s in the background."
     break
   fi
   if ! adb shell pidof "$PKG" >/dev/null 2>&1; then
     echo "The app process is gone after about $((i * 3)) s."
     break
   fi
-  if [ $((i % 10)) -eq 0 ]; then echo "Still running ($((i * 3)) s)..."; fi
+  if [ $((i % 10)) -eq 0 ]; then echo "Still rendering ($((i * 3)) s)..."; fi
 done
 sleep 2
+adb shell dumpsys notification --noredact > "$OUT/notifications-after.txt" 2>&1 || true
 
-adb exec-out screencap -p > "$OUT/screen-after-run.png" || true
+# Back to the app, to see the finished film card.
+adb shell am start -W -n "$PKG/.LaunchActivity" > /dev/null
+sleep 4
+adb exec-out screencap -p > "$OUT/screen-after-film.png" || true
 adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumedActivity" > "$OUT/activities.txt" || true
 cat "$OUT/activities.txt"
 adb shell run-as "$PKG" cat files/crash-report.txt > "$OUT/crash-report.txt" 2>/dev/null || true
-adb shell run-as "$PKG" cat files/storyfilm/projects/sample_ml/project.json > "$OUT/project.json" 2>/dev/null || true
+adb shell run-as "$PKG" cat "$LAST" > "$OUT/film-facts.json" 2>/dev/null || true
+adb exec-out run-as "$PKG" cat "$MP4" > "$OUT/test-film.mp4" 2>/dev/null || true
 adb logcat -d > "$OUT/logcat.txt"
 # Lines from the app's own processes, plus crash lines that name it.
 PIDS=$(adb shell pidof "$PKG" "$PKG:crash" 2>/dev/null | tr -s ' ' '|' | tr -d '\r')
-APP_RE="storyfilm|AndroidRuntime|DEBUG   "
+APP_RE="storyfilm|AndroidRuntime|DEBUG   |MediaCodec|CCodec"
 [ -n "$PIDS" ] && APP_RE="$APP_RE| ($PIDS) "
 grep -E "$APP_RE" "$OUT/logcat.txt" > "$OUT/logcat-app.txt" || true
 
@@ -59,12 +80,67 @@ if grep -qE "$CRASH_RE" "$OUT/logcat.txt"; then
   grep -E -B3 -A25 "$CRASH_RE" "$OUT/logcat.txt" | head -80
 fi
 grep -q "storyfilm .* starting" "$OUT/logcat.txt" || fail "the Rust side never logged that it started"
-# Both AI engines load (libsf_llm.so, libsf_image.so) and the Kotlin
-# bridge answers (it reads the phone).
 grep -E "engines: llama\.cpp .* / stable-diffusion\.cpp" "$OUT/logcat.txt" | head -1
 grep -qE "engines: llama\.cpp .* / stable-diffusion\.cpp" "$OUT/logcat.txt" || fail "the AI engines did not load"
 grep -E "storyfilm.*phone: " "$OUT/logcat.txt" | head -1
 grep -qE "storyfilm.*phone: " "$OUT/logcat.txt" || fail "the Kotlin bridge did not answer"
+grep -q "MainActivity" "$OUT/activities-in-background.txt" && fail "Home did not leave the app"
+grep -q "Making your film" "$OUT/notifications-while-rendering.txt" \
+  || fail "no progress notification while rendering"
+grep -q "Your film is ready" "$OUT/notifications-after.txt" || fail "no 'film ready' notification"
+grep -E "film ready: " "$OUT/logcat.txt" | head -1
+
+# The film, as the phone's own player read it.
+echo "Film facts:"; cat "$OUT/film-facts.json"; echo
+python3 - "$OUT/film-facts.json" <<'PY' || RESULT=1
+import json, sys
+f = json.load(open(sys.argv[1]))
+c = f.get("check") or {}
+cap = f.get("captions") or {}
+problems = []
+if f.get("shots") != 3: problems.append(f"shots {f.get('shots')}, expected 3")
+if not c.get("has_video"): problems.append("the phone found no video track")
+if not c.get("decoded_frame"): problems.append("the phone could not decode a picture")
+if (c.get("width"), c.get("height")) != (1280, 720): problems.append(f"size {c.get('width')}x{c.get('height')}")
+if abs(c.get("duration_ms", 0) - 6000) > 400: problems.append(f"duration {c.get('duration_ms')} ms, expected about 6000")
+if not 15 <= c.get("mean_brightness", 0) <= 240: problems.append(f"picture brightness {c.get('mean_brightness')}: black or broken?")
+for lang in ("ml", "hi"):
+    l = cap.get(lang) or {}
+    if not l.get("has_letters"): problems.append(f"no {lang} font on the phone")
+    if not l.get("joins"): problems.append(f"{lang} letters do not join: {l}")
+for p in problems: print(f"::error::{p}"); open("emulator-output/result.txt", "a").write(f"FAIL: {p}\n")
+print("film checks:", "ok" if not problems else f"{len(problems)} problems")
+sys.exit(1 if problems else 0)
+PY
+
+# The same file read here, by ffprobe (a second, independent opinion).
+if [ -s "$OUT/test-film.mp4" ]; then
+  ls -l "$OUT/test-film.mp4"
+  command -v ffprobe >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null; }
+  if command -v ffprobe >/dev/null; then
+    ffprobe -v error -show_entries stream=codec_name,profile,width,height,avg_frame_rate,nb_frames:format=duration,size \
+      -of json "$OUT/test-film.mp4" | tee "$OUT/ffprobe.json"
+    ffmpeg -v error -i "$OUT/test-film.mp4" -f null - 2> "$OUT/ffmpeg-decode-errors.txt" \
+      || fail "ffmpeg could not decode the film"
+    [ -s "$OUT/ffmpeg-decode-errors.txt" ] && { fail "ffmpeg found errors in the film"; head "$OUT/ffmpeg-decode-errors.txt"; }
+    # One picture a second, as a contact sheet, to look at.
+    ffmpeg -v error -i "$OUT/test-film.mp4" -vf "fps=1,scale=426:-1,tile=3x2" -frames:v 1 "$OUT/test-film-frames.png" || true
+    python3 - "$OUT/ffprobe.json" <<'PY' || RESULT=1
+import json, sys
+p = json.load(open(sys.argv[1]))
+s = p["streams"][0]
+ok = s["codec_name"] == "h264" and (s["width"], s["height"]) == (1280, 720) and int(s.get("nb_frames", 0)) == 180
+print("ffprobe:", s["codec_name"], s.get("profile"), f'{s["width"]}x{s["height"]}', s.get("avg_frame_rate"), s.get("nb_frames"), "frames,", p["format"]["duration"], "s")
+if not ok:
+    print("::error::ffprobe: not a 1280x720 H.264 film of 180 frames")
+    open("emulator-output/result.txt", "a").write("FAIL: ffprobe\n")
+    sys.exit(1)
+PY
+  fi
+else
+  fail "could not copy the film off the emulator"
+fi
+
 if [ -s "$OUT/crash-report.txt" ]; then
   fail "the app saved a crash report"
   cat "$OUT/crash-report.txt"
@@ -83,6 +159,6 @@ if [ "$RESULT" = 0 ]; then
 fi
 
 echo "Last app log lines:"
-tail -40 "$OUT/logcat-app.txt" || true
+tail -60 "$OUT/logcat-app.txt" || true
 [ "$RESULT" = 0 ] && echo "PASS" | tee "$OUT/result.txt"
 exit $RESULT

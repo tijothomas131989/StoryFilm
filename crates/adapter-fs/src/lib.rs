@@ -64,6 +64,14 @@ impl FileStore {
         &self.root
     }
 
+    /// Where the file `key` of project `id` lives (for handing a finished
+    /// film to a player). It may not exist yet.
+    pub fn file_path(&self, id: &str, key: &str) -> Result<PathBuf, PortError> {
+        check_id(id)?;
+        check_key(key)?;
+        Ok(self.project_dir(id).join("files").join(key))
+    }
+
     fn project_dir(&self, id: &str) -> PathBuf {
         self.root.join("projects").join(id)
     }
@@ -197,6 +205,11 @@ mod tests {
             Some(b"abc".to_vec())
         );
         assert_eq!(store.get("p1", "image/003.bin").unwrap(), None);
+        assert_eq!(
+            store.file_path("p1", "image/002.bin").unwrap(),
+            root.join("projects/p1/files/image/002.bin")
+        );
+        assert!(store.file_path("p1", "../x").is_err());
         assert_eq!(store.list_projects().unwrap(), vec!["p1"]);
         assert_eq!(store.load_queue().unwrap(), vec!["p1"]);
         assert!(!root.join("projects/p1/files/image/002.tmp-write").exists());

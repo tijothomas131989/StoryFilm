@@ -2,9 +2,9 @@
 //! On Android, `android_main` is the entry point (see the Kotlin shim in
 //! `android/`).
 
-pub mod board;
 pub mod crash;
-pub mod demo;
+pub mod film;
+mod film_ui;
 pub mod platform;
 mod speed_ui;
 pub mod speedtest;

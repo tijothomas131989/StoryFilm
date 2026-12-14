@@ -11,15 +11,14 @@ use slint::Model;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{Platform, WindowAdapter};
 use slint::{ComponentHandle, PhysicalSize, PlatformError, Rgb8Pixel};
-use storyfilm::demo;
+use storyfilm::Film;
+use storyfilm::film::job;
 use storyfilm::speedtest::{
     self,
     results::{DirectorResult, PictureResult, PictureShot, Results, Running},
 };
 use storyfilm_adapter_fake::png;
-use storyfilm_application::StopSignal;
 use storyfilm_application::media::Image;
-use storyfilm_domain::{Language, VideoSettings};
 
 const W: u32 = 420;
 const H: u32 = 900;
@@ -73,7 +72,7 @@ fn save(name: &str, img: &Image) {
 }
 
 #[test]
-fn screen_draws_before_and_after_a_run() {
+fn screens_draw_and_a_film_is_made() {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     window.set_size(PhysicalSize::new(W, H));
     slint::platform::set_platform(Box::new(TestPlatform {
@@ -84,53 +83,58 @@ fn screen_draws_before_and_after_a_run() {
     let root = std::env::temp_dir().join(format!("storyfilm-screen-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
 
-    // Fresh app: the speed test page, then the test film page with every
-    // step waiting.
+    // Fresh app: the film page with no pictures, then the speed test.
     let ui = storyfilm::setup(root.clone()).unwrap();
     ui.show().unwrap();
+    let empty = capture(&window);
+    assert!(distinct_colours(&empty) > 4, "film page looks blank");
+    save("0-film-empty.png", &empty);
+    ui.set_page(1);
     let speed = capture(&window);
     assert!(distinct_colours(&speed) > 4, "speed test page looks blank");
+    assert_ne!(speed.rgb, empty.rgb, "tabs switch pages");
     assert_eq!(
         ui.get_models().row_count(),
         5,
         "every candidate model is listed"
     );
-    save("0-speed-test.png", &speed);
-    ui.set_page(1);
-    let before = capture(&window);
-    assert!(distinct_colours(&before) > 4, "screen looks blank");
-    assert_ne!(speed.rgb, before.rgb, "tabs switch pages");
-    save("1-fresh.png", &before);
+    save("1-speed-test.png", &speed);
+
+    // The test pictures on the film page, each with its own choices.
+    ui.set_page(0);
+    let film = ui.global::<Film>();
+    film.invoke_add_test();
+    assert_eq!(film.get_shots().row_count(), 3);
+    assert_eq!(
+        film.get_shots().row_data(0).unwrap().camera,
+        1,
+        "slow push in"
+    );
+    let pictures = capture(&window);
+    assert_ne!(pictures.rgb, empty.rgb);
+    save("2-film-pictures.png", &pictures);
+
+    // Make the film (on the build machine the encoder is a stand-in),
+    // then open the app again: the film card shows with its facts.
+    film.invoke_make();
+    loop {
+        let s = job::status();
+        if !s.running {
+            assert!(s.error.is_none(), "{:?}", s.error);
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     ui.hide().unwrap();
     drop(ui);
-
-    // Make the English film, then open the app again: it shows the saved
-    // run and the storyboard.
-    let video = VideoSettings {
-        width: 320,
-        height: 180,
-        fps: 10,
-    };
-    demo::run_sample(
-        &root,
-        Language::English,
-        video,
-        &StopSignal::new(),
-        &mut |_| {},
-    )
-    .unwrap();
     let ui = storyfilm::setup(root.clone()).unwrap();
-    ui.set_page(1);
-    ui.invoke_language_changed(2);
-    ui.set_language_index(2);
     ui.show().unwrap();
-    assert!(
-        ui.get_has_storyboard(),
-        "storyboard shown after a finished run"
-    );
-    let after = capture(&window);
-    assert_ne!(before.rgb, after.rgb);
-    save("2-after-run.png", &after);
+    let film = ui.global::<Film>();
+    assert!(film.get_has_film(), "the finished film is shown");
+    assert!(film.get_results_text().contains("Render time"));
+    assert_eq!(film.get_shots().row_count(), 3, "the pictures are kept");
+    let ready = capture(&window);
+    save("3-film-ready.png", &ready);
     ui.hide().unwrap();
     drop(ui);
 
@@ -177,6 +181,7 @@ fn screen_draws_before_and_after_a_run() {
     });
     r.save(&paths.results()).unwrap();
     let ui = storyfilm::setup(root.clone()).unwrap();
+    ui.set_page(1);
     ui.show().unwrap();
     assert_eq!(ui.get_directors().row_count(), 1);
     assert_eq!(ui.get_pictures().row_count(), 1);
@@ -186,7 +191,7 @@ fn screen_draws_before_and_after_a_run() {
     );
     let results = capture(&window);
     assert_ne!(results.rgb, speed.rgb);
-    save("3-speed-results.png", &results);
+    save("4-speed-results.png", &results);
 
     // While a model runs: the live panel at the top of the results.
     let run = Running {
@@ -207,7 +212,7 @@ fn screen_draws_before_and_after_a_run() {
     ui.set_speed_live(run.lines(1_343_000).join("\n").into());
     let running = capture(&window);
     assert_ne!(running.rgb, results.rgb, "the live panel shows");
-    save("4-speed-running.png", &running);
+    save("5-speed-running.png", &running);
 
     std::fs::remove_dir_all(root).unwrap();
 }

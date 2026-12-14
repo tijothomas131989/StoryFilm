@@ -1,0 +1,364 @@
+// StoryFilm, "Make a film" page: pick pictures, choose how each one
+// moves and looks, add captions, and make a 720p film.
+
+import { Button, ComboBox, LineEdit } from "std-widgets.slint";
+
+export struct ShotRow {
+    picture: image,
+    // Indexes into Film.cameras, Film.weathers, Film.times, Film.lengths.
+    camera: int,
+    weather: int,
+    time: int,
+    length: int,
+    caption: string,
+}
+
+export global Film {
+    out property <[string]> cameras: ["Still", "Slow push in", "Slow pull out", "Pan left", "Pan right", "Tilt up", "Tilt down", "Drift"];
+    out property <[string]> weathers: ["Clear", "Cloudy", "Rain", "Storm", "Fog", "Wind"];
+    out property <[string]> times: ["Dawn", "Morning", "Noon", "Afternoon", "Evening", "Night"];
+    out property <[string]> lengths: ["2 s", "3 s", "4 s", "5 s", "6 s", "8 s", "10 s", "12 s"];
+    out property <[string]> languages: ["Malayalam", "Hindi", "English"];
+
+    in property <[ShotRow]> shots;
+    in-out property <int> language: 0;
+    in property <bool> running: false;
+    in property <bool> stopping: false;
+    in property <bool> picking: false;
+    in property <string> status: "Add 3 to 6 pictures, choose how each one moves, then press Make film.";
+    in property <string> progress-words;
+    in property <float> progress: -1;
+    in property <string> total-words;
+    in property <bool> has-film: false;
+    in property <string> film-facts;
+    in property <string> results-text;
+    in property <bool> speedtest-pictures: false;
+
+    callback add-gallery();
+    callback add-speedtest();
+    callback add-test();
+    callback remove(int);
+    callback move-up(int);
+    // shot index, what (0 camera, 1 weather, 2 time, 3 length), new index
+    callback changed(int, int, int);
+    callback caption-edited(int, string);
+    callback language-changed(int);
+    callback make();
+    callback stop();
+    callback play();
+    callback share();
+    callback save();
+    callback copy();
+    callback clear();
+}
+
+component Label inherits Text {
+    color: #b8c0e0;
+    font-size: 12px;
+}
+
+component ShotCard inherits Rectangle {
+    in property <ShotRow> item;
+    in property <int> index;
+    in property <bool> editable;
+    border-radius: 10px;
+    background: #18214a;
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            Image {
+                source: root.item.picture;
+                width: 46%;
+                height: self.width * 9 / 16;
+                image-fit: cover;
+            }
+            VerticalLayout {
+                spacing: 6px;
+                alignment: start;
+                Text {
+                    text: "Picture " + (root.index + 1);
+                    color: #ffd24a;
+                    font-size: 15px;
+                    font-weight: 700;
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Button {
+                        text: "↑";
+                        enabled: root.editable && root.index > 0;
+                        clicked => {
+                            Film.move-up(root.index);
+                        }
+                    }
+                    Button {
+                        text: "Remove";
+                        enabled: root.editable;
+                        clicked => {
+                            Film.remove(root.index);
+                        }
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 6px;
+            VerticalLayout {
+                horizontal-stretch: 2;
+                Label { text: "Camera"; }
+                ComboBox {
+                    model: Film.cameras;
+                    current-index: root.item.camera;
+                    enabled: root.editable;
+                    selected => {
+                        Film.changed(root.index, 0, self.current-index);
+                    }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Label { text: "Length"; }
+                ComboBox {
+                    model: Film.lengths;
+                    current-index: root.item.length;
+                    enabled: root.editable;
+                    selected => {
+                        Film.changed(root.index, 3, self.current-index);
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Label { text: "Weather"; }
+                ComboBox {
+                    model: Film.weathers;
+                    current-index: root.item.weather;
+                    enabled: root.editable;
+                    selected => {
+                        Film.changed(root.index, 1, self.current-index);
+                    }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Label { text: "Light"; }
+                ComboBox {
+                    model: Film.times;
+                    current-index: root.item.time;
+                    enabled: root.editable;
+                    selected => {
+                        Film.changed(root.index, 2, self.current-index);
+                    }
+                }
+            }
+        }
+        LineEdit {
+            text: root.item.caption;
+            placeholder-text: "Caption (optional)";
+            enabled: root.editable;
+            edited(text) => {
+                Film.caption-edited(root.index, text);
+            }
+        }
+    }
+}
+
+export component FilmPage inherits VerticalLayout {
+    alignment: start;
+    spacing: 8px;
+    padding-bottom: 12px;
+
+    Text {
+        text: "Make a film from your pictures. Everything stays on this phone.";
+        color: #b8c0e0;
+        font-size: 13px;
+        wrap: word-wrap;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        Button {
+            text: Film.picking ? "Opening…" : "Add from gallery";
+            primary: Film.shots.length == 0;
+            enabled: !Film.running && !Film.picking && Film.shots.length < 12;
+            clicked => {
+                Film.add-gallery();
+            }
+        }
+        Button {
+            text: "Speed test pictures";
+            enabled: !Film.running && Film.speedtest-pictures && Film.shots.length < 12;
+            clicked => {
+                Film.add-speedtest();
+            }
+        }
+    }
+    if Film.shots.length == 0: Button {
+        text: "Try with 3 test pictures";
+        enabled: !Film.running;
+        clicked => {
+            Film.add-test();
+        }
+    }
+
+    if Film.shots.length > 0: HorizontalLayout {
+        spacing: 8px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Label { text: "Caption language"; }
+            ComboBox {
+                model: Film.languages;
+                current-index <=> Film.language;
+                enabled: !Film.running;
+                selected => {
+                    Film.language-changed(self.current-index);
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: end;
+            Text {
+                text: Film.total-words;
+                color: #dfe4ff;
+                font-size: 13px;
+            }
+        }
+    }
+
+    for shot[i] in Film.shots: ShotCard {
+        item: shot;
+        index: i;
+        editable: !Film.running;
+    }
+
+    if Film.shots.length > 0: HorizontalLayout {
+        spacing: 8px;
+        Button {
+            text: Film.running ? "Making…" : "Make film";
+            primary: true;
+            enabled: !Film.running;
+            clicked => {
+                Film.make();
+            }
+        }
+        Button {
+            text: Film.stopping ? "Stopping…" : "Stop";
+            enabled: Film.running && !Film.stopping;
+            clicked => {
+                Film.stop();
+            }
+        }
+        Button {
+            text: "Clear";
+            enabled: !Film.running;
+            clicked => {
+                Film.clear();
+            }
+        }
+    }
+
+    Text {
+        text: Film.status;
+        color: #ffffff;
+        font-size: 14px;
+        wrap: word-wrap;
+    }
+    if Film.running && Film.progress >= 0: Rectangle {
+        height: 8px;
+        border-radius: 4px;
+        background: #18214a;
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(Film.progress, 0, 1);
+            height: parent.height;
+            border-radius: 4px;
+            background: #ffd24a;
+        }
+    }
+    if Film.running && Film.progress-words != "": Text {
+        text: Film.progress-words;
+        color: #b8c0e0;
+        font-size: 13px;
+        wrap: word-wrap;
+    }
+
+    if Film.has-film: Rectangle {
+        border-radius: 10px;
+        background: #24346f;
+        VerticalLayout {
+            padding: 10px;
+            spacing: 8px;
+            Text {
+                text: "Your film";
+                color: #ffd24a;
+                font-size: 16px;
+                font-weight: 700;
+            }
+            Text {
+                text: Film.film-facts;
+                color: #dfe4ff;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                Button {
+                    text: "Play";
+                    primary: true;
+                    clicked => {
+                        Film.play();
+                    }
+                }
+                Button {
+                    text: "Share";
+                    clicked => {
+                        Film.share();
+                    }
+                }
+                Button {
+                    text: "Save";
+                    clicked => {
+                        Film.save();
+                    }
+                }
+            }
+        }
+    }
+
+    if Film.results-text != "": Rectangle {
+        border-radius: 10px;
+        background: #18214a;
+        VerticalLayout {
+            padding: 10px;
+            spacing: 6px;
+            HorizontalLayout {
+                Text {
+                    text: "Results";
+                    color: #ffd24a;
+                    font-size: 15px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                Button {
+                    text: "Copy results";
+                    clicked => {
+                        Film.copy();
+                    }
+                }
+            }
+            Text {
+                text: Film.results-text;
+                color: #dfe4ff;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

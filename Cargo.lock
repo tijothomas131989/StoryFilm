@@ -3897,6 +3897,7 @@ dependencies = [
  "slint-build",
  "storyfilm-adapter-engines",
  "storyfilm-adapter-fake",
+ "storyfilm-adapter-film",
  "storyfilm-adapter-fs",
  "storyfilm-application",
  "storyfilm-domain",

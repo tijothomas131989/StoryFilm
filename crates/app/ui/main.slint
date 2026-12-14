@@ -1,55 +1,9 @@
-// StoryFilm, first screen: runs the fake film workflow and shows each step.
+// StoryFilm's screen: "Make a film" (film.slint) and the speed test.
 
-import { Button, ComboBox, ScrollView, AboutSlint } from "std-widgets.slint";
+import { Button, ScrollView, AboutSlint } from "std-widgets.slint";
+import { Film, FilmPage, ShotRow } from "film.slint";
 
-// state: 0 waiting, 1 running, 2 done, 3 saved earlier, 4 failed, 5 stopped
-export struct StepRow {
-    label: string,
-    state: int,
-    detail: string,
-}
-
-component StepCard inherits Rectangle {
-    in property <StepRow> item;
-    border-radius: 10px;
-    background: item.state == 1 ? #24346f : #18214a;
-
-    HorizontalLayout {
-        padding: 10px;
-        spacing: 12px;
-
-        VerticalLayout {
-            alignment: center;
-            Rectangle {
-                width: 14px;
-                height: 14px;
-                border-radius: 7px;
-                background: item.state == 1 ? #ffd24a
-                    : item.state == 2 ? #4cd97b
-                    : item.state == 3 ? #5fa8ff
-                    : item.state == 4 ? #ff5a5a
-                    : item.state == 5 ? #ff9f43
-                    : #55608a;
-            }
-        }
-
-        VerticalLayout {
-            spacing: 2px;
-            Text {
-                text: item.label;
-                color: #ffffff;
-                font-size: 15px;
-                font-weight: 600;
-            }
-            Text {
-                text: item.detail;
-                color: #b8c0e0;
-                font-size: 13px;
-                wrap: word-wrap;
-            }
-        }
-    }
-}
+export { Film, ShotRow }
 
 export struct ModelRow {
     id: string,
@@ -212,15 +166,7 @@ export component MainWindow inherits Window {
     preferred-width: 400px;
     preferred-height: 800px;
 
-    in property <[StepRow]> steps;
-    in property <string> status: "Ready.";
-    in property <bool> running: false;
-    in property <string> sample-text;
-    in property <bool> has-storyboard: false;
-    in property <image> storyboard;
-    in-out property <int> language-index: 0;
-
-    // 0 speed test, 1 test film
+    // 0 make a film, 1 speed test
     in-out property <int> page: 0;
 
     in property <string> device-text: "Reading the phone…";
@@ -243,11 +189,6 @@ export component MainWindow inherits Window {
     callback speed-copy-clicked();
     callback speed-reset-clicked();
 
-    callback run-clicked();
-    callback stop-clicked();
-    callback reset-clicked();
-    callback language-changed(int);
-
     VerticalLayout {
         padding-top: root.safe-area-insets.top + 12px;
         padding-bottom: root.safe-area-insets.bottom + 8px;
@@ -264,14 +205,14 @@ export component MainWindow inherits Window {
         HorizontalLayout {
             spacing: 8px;
             Tab {
-                label: "Speed test";
+                label: "Make a film";
                 selected: root.page == 0;
                 clicked => {
                     root.page = 0;
                 }
             }
             Tab {
-                label: "Test film";
+                label: "Speed test";
                 selected: root.page == 1;
                 clicked => {
                     root.page = 1;
@@ -280,6 +221,15 @@ export component MainWindow inherits Window {
         }
 
         if root.page == 0: ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                FilmPage { }
+                AboutSlint { }
+            }
+        }
+
+        if root.page == 1: ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
                 alignment: start;
@@ -387,94 +337,6 @@ export component MainWindow inherits Window {
                 }
 
                 AboutSlint { }
-            }
-        }
-
-        if root.page == 1: VerticalLayout {
-            spacing: 10px;
-            Text {
-                text: "Test run with fake models. No AI yet.";
-                color: #b8c0e0;
-                font-size: 13px;
-            }
-            ComboBox {
-                model: ["Malayalam", "Hindi", "English"];
-                current-index <=> root.language-index;
-                enabled: !root.running;
-                selected => {
-                    root.language-changed(self.current-index);
-                }
-            }
-
-            HorizontalLayout {
-                spacing: 8px;
-                Button {
-                    text: root.running ? "Running…" : "Run";
-                    primary: true;
-                    enabled: !root.running;
-                    clicked => {
-                        root.run-clicked();
-                    }
-                }
-                Button {
-                    text: "Stop";
-                    enabled: root.running;
-                    clicked => {
-                        root.stop-clicked();
-                    }
-                }
-                Button {
-                    text: "Start over";
-                    enabled: !root.running;
-                    clicked => {
-                        root.reset-clicked();
-                    }
-                }
-            }
-
-            Text {
-                text: root.status;
-                color: #ffffff;
-                font-size: 14px;
-                wrap: word-wrap;
-            }
-
-            ScrollView {
-                vertical-stretch: 1;
-
-                VerticalLayout {
-                    spacing: 6px;
-                    padding-bottom: 12px;
-
-                    for row in root.steps: StepCard {
-                        item: row;
-                    }
-
-                    if root.has-storyboard: Text {
-                        text: "Storyboard (middle frame of each shot)";
-                        color: #ffd24a;
-                        font-size: 14px;
-                    }
-                    if root.has-storyboard: Image {
-                        source: root.storyboard;
-                        image-fit: contain;
-                        height: self.width * 192 / 496;
-                    }
-
-                    Text {
-                        text: "Sample story";
-                        color: #ffd24a;
-                        font-size: 14px;
-                    }
-                    Text {
-                        text: root.sample-text;
-                        color: #dfe4ff;
-                        font-size: 14px;
-                        wrap: word-wrap;
-                    }
-
-                    AboutSlint { }
-                }
             }
         }
     }

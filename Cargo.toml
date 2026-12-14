@@ -45,3 +45,8 @@ opt-level = "s"
 lto = "fat"
 codegen-units = 1
 strip = "symbols"
+
+# The film renderer draws every pixel of every frame: keep it fast in
+# tests too.
+[profile.dev.package.storyfilm-adapter-film]
+opt-level = 3

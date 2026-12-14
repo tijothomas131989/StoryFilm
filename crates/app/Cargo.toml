@@ -17,6 +17,7 @@ storyfilm-application.workspace = true
 storyfilm-adapter-fake.workspace = true
 storyfilm-adapter-fs.workspace = true
 storyfilm-adapter-engines.workspace = true
+storyfilm-adapter-film.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 log = "0.4.35"
