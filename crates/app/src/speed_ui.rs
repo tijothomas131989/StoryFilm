@@ -5,15 +5,18 @@ use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
-use slint::{ComponentHandle, Image, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
+use slint::{
+    ComponentHandle, Image, ModelRc, Rgb8Pixel, SharedPixelBuffer, Timer, TimerMode, VecModel,
+};
 use storyfilm_adapter_engines::{image as image_engine, llm as llm_engine};
 use storyfilm_application::StopSignal;
 use storyfilm_domain::models;
 
 use crate::platform::{DeviceReport, Platform};
 use crate::speedtest::plan::{Plan, gb};
-use crate::speedtest::results::{Results, duration};
+use crate::speedtest::results::{Results, Running, duration, now_ms};
 use crate::speedtest::{self, Outcome, Paths, Sink, Update};
 use crate::{DirectorItem, MainWindow, ModelRow, PictureItem};
 
@@ -23,6 +26,29 @@ struct State {
     selected: RefCell<Vec<&'static str>>,
     device: RefCell<DeviceReport>,
     stop: StopSignal,
+    /// Refreshes the live panel's times every second.
+    _clock: Timer,
+}
+
+thread_local! {
+    /// The running model's live record, as last heard from the worker.
+    /// Screen thread only.
+    static LIVE: RefCell<Option<Running>> = const { RefCell::new(None) };
+}
+
+fn live_text() -> String {
+    LIVE.with_borrow(|l| {
+        l.as_ref()
+            .map(|r| r.lines(now_ms()).join("\n"))
+            .unwrap_or_default()
+    })
+}
+
+/// The Copy text: the saved results plus, while a model runs, where it is.
+fn copy_text(paths: &Paths) -> String {
+    let mut r = Results::load(&paths.results()).unwrap_or_default();
+    r.current = LIVE.with_borrow(Clone::clone);
+    r.report()
 }
 
 fn device_text(d: &DeviceReport, platform: &dyn Platform) -> String {
@@ -88,7 +114,12 @@ fn show_results(ui: &MainWindow, paths: &Paths, r: Option<&Results>) {
         ui.set_pictures(ModelRc::default());
         return;
     };
-    ui.set_results_text(r.report().into());
+    // The running model is in the live panel, with times that move.
+    let shown = Results {
+        current: None,
+        ..r.clone()
+    };
+    ui.set_results_text(shown.report().into());
     let directors: Vec<DirectorItem> = r
         .directors
         .iter()
@@ -166,13 +197,28 @@ pub fn connect(ui: &MainWindow, root: &Path) {
         ),
         device: RefCell::new(device),
         stop: StopSignal::new(),
+        _clock: Timer::default(),
     });
+    s._clock
+        .start(TimerMode::Repeated, Duration::from_secs(1), {
+            let weak = ui.as_weak();
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    let text = live_text();
+                    if ui.get_speed_live() != text.as_str() {
+                        ui.set_speed_live(text.into());
+                    }
+                }
+            }
+        });
     refresh_models(ui, &s);
     let mut saved = Results::load(&s.paths.results());
     if let Some(r) = saved.as_mut() {
         // The app ended during a model last time (for example Android
         // closed it for using too much memory): mark that model now.
-        if let Some(msg) = speedtest::recover(r, s.platform.as_ref()) {
+        if let Some(msg) =
+            speedtest::recover(r, s.platform.as_ref(), speedtest::take_live(&s.paths))
+        {
             if let Err(e) = r.save(&s.paths.results()) {
                 log::error!("could not save the results: {e}");
             }
@@ -214,7 +260,7 @@ pub fn connect(ui: &MainWindow, root: &Path) {
         let (weak, s) = (ui.as_weak(), s.clone());
         move || {
             let Some(ui) = weak.upgrade() else { return };
-            let text = ui.get_results_text().to_string();
+            let text = copy_text(&s.paths);
             let status = match s.platform.copy(&text) {
                 Ok(()) => "Copied. Paste it into your message to Claude.".to_string(),
                 Err(e) => format!("Could not copy: {e}"),
@@ -268,6 +314,10 @@ pub fn connect(ui: &MainWindow, root: &Path) {
                         ui.set_speed_detail(d.into());
                     }
                     Update::Results(r) => show_results(&ui, &paths, Some(&r)),
+                    Update::Live(run) => {
+                        LIVE.set(run.map(|r| *r));
+                        ui.set_speed_live(live_text().into());
+                    }
                 });
             });
             let weak = weak.clone();
@@ -277,6 +327,8 @@ pub fn connect(ui: &MainWindow, root: &Path) {
                 platform.keep_screen_on(false);
                 log::info!("speed test ended: {outcome:?}");
                 let _ = weak.upgrade_in_event_loop(move |ui| {
+                    LIVE.set(None);
+                    ui.set_speed_live("".into());
                     ui.set_speed_running(false);
                     ui.set_speed_progress(-1.0);
                     match outcome {

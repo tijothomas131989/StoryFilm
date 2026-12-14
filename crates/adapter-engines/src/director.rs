@@ -9,7 +9,7 @@ use storyfilm_application::StopSignal;
 use storyfilm_application::ports::{LanguageModel, Model, PortError, Role};
 use storyfilm_domain::models::ChatFormat;
 
-use crate::llm::{self, JSON_OBJECT_GRAMMAR, Llm, LlmStats};
+use crate::llm::{self, JSON_OBJECT_GRAMMAR, Llm, LlmProgress, LlmStats};
 
 /// Room for prompt plus answer. The Malayalam sample needs about 3,000.
 pub const CONTEXT_TOKENS: u32 = 8192;
@@ -31,8 +31,22 @@ pub struct LlmLog {
     pub calls: Vec<LlmCall>,
 }
 
-/// Called with the role and the number of tokens written so far.
-pub type TokenProgress = Box<dyn FnMut(Role, usize) + Send>;
+/// How far the language model got, for a progress display.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DirectorProgress {
+    /// Loading the model file.
+    Loading,
+    /// Reading the prompt for `role`: tokens read so far, of `total`.
+    Reading {
+        role: Role,
+        done: usize,
+        total: usize,
+    },
+    /// Writing the answer for `role`: tokens written so far.
+    Writing { role: Role, tokens: usize },
+}
+
+pub type TokenProgress = Box<dyn FnMut(DirectorProgress) + Send>;
 
 pub struct LlmLanguageModel {
     path: PathBuf,
@@ -91,6 +105,9 @@ impl Model for LlmLanguageModel {
         if self.llm.is_some() {
             return Ok(());
         }
+        if let Some(p) = self.progress.as_mut() {
+            p(DirectorProgress::Loading);
+        }
         let started = Instant::now();
         let llm = Llm::load(&self.path, CONTEXT_TOKENS, self.threads)
             .map_err(|e| PortError::new(format!("could not load {}: {e}", self.label)))?;
@@ -116,9 +133,14 @@ impl LanguageModel for LlmLanguageModel {
         self.calls += 1;
         let stop = self.stop.clone();
         let progress = &mut self.progress;
-        let mut on_token = |n: usize| {
-            if let Some(p) = progress.as_mut() {
-                p(role, n);
+        let mut on_progress = |p: LlmProgress| {
+            if let Some(report) = progress.as_mut() {
+                report(match p {
+                    LlmProgress::Reading { done, total } => {
+                        DirectorProgress::Reading { role, done, total }
+                    }
+                    LlmProgress::Writing { tokens } => DirectorProgress::Writing { role, tokens },
+                });
             }
             !stop.is_requested()
         };
@@ -130,7 +152,7 @@ impl LanguageModel for LlmLanguageModel {
                 MAX_ANSWER_TOKENS,
                 0.2,
                 self.calls,
-                &mut on_token,
+                &mut on_progress,
             )
             .map_err(|e| PortError::new(format!("the language model failed: {e}")))?;
         if let Ok(mut log) = self.log.lock() {

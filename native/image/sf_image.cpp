@@ -143,6 +143,8 @@ struct ProgressBridge {
 struct sf_image {
     sd_ctx_t* ctx = nullptr;
     ProgressBridge bridge{};
+    // Weight loading may report from a worker thread: one call at a time.
+    std::mutex cb_mutex;
 };
 
 extern "C" const char* sf_image_version(void) {
@@ -175,8 +177,12 @@ extern "C" sf_image* sf_image_create(const char* options, char* err, size_t err_
 
 static void on_progress(const sd_generation_progress_t* p, void* data) {
     auto* b = static_cast<ProgressBridge*>(data);
-    if (!b || !b->cb || !p || !p->stage || strcmp(p->stage, "sampling") != 0) return;
-    if (!b->cb((int32_t) p->completed, (int32_t) p->total, b->user)) {
+    if (!b || !b->cb || !p || !p->stage) return;
+    const int32_t stage = strcmp(p->stage, "sampling") == 0  ? SF_IMAGE_SAMPLING
+                          : strcmp(p->stage, "loading") == 0 ? SF_IMAGE_LOADING
+                                                             : SF_IMAGE_OTHER;
+    std::lock_guard<std::mutex> lock(b->owner->cb_mutex);
+    if (!b->cb(stage, (int32_t) p->completed, (int32_t) p->total, b->user)) {
         sd_cancel_generation(b->owner->ctx, SD_CANCEL_ALL);
     }
 }

@@ -11,7 +11,7 @@ use crate::{EngineError, IMAGE_LIBRARY, Result};
 
 type VersionFn = unsafe extern "C" fn() -> *const c_char;
 type CreateFn = unsafe extern "C" fn(*const c_char, *mut c_char, usize) -> *mut c_void;
-type ProgressCb = unsafe extern "C" fn(i32, i32, *mut c_void) -> bool;
+type ProgressCb = unsafe extern "C" fn(i32, i32, i32, *mut c_void) -> bool;
 type GenerateFn = unsafe extern "C" fn(
     *mut c_void,
     *const c_char,
@@ -94,16 +94,32 @@ pub struct ImageEngine {
 // SAFETY: used through `&mut self` only, one thread at a time.
 unsafe impl Send for ImageEngine {}
 
-struct Progress<'a> {
-    on_step: &'a mut dyn FnMut(u32, u32) -> bool,
+/// What the engine is doing (`SF_IMAGE_*` in sf_image.h).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageStage {
+    /// Painting; done/total are steps.
+    Sampling,
+    /// Loading the weights; done/total are tensors.
+    Loading,
+    /// Reading the prompt, decoding the picture and other work.
+    Other,
 }
 
-unsafe extern "C" fn on_progress(step: i32, total: i32, user: *mut c_void) -> bool {
+struct Progress<'a> {
+    on_progress: &'a mut dyn FnMut(ImageStage, u32, u32) -> bool,
+}
+
+unsafe extern "C" fn report_progress(stage: i32, done: i32, total: i32, user: *mut c_void) -> bool {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: `user` is the `Progress` passed to sf_image_generate,
-        // alive for the whole call.
+        // alive for the whole call. sf_image makes the calls one at a time.
         let p = unsafe { &mut *user.cast::<Progress<'_>>() };
-        (p.on_step)(step.max(0) as u32, total.max(0) as u32)
+        let stage = match stage {
+            0 => ImageStage::Sampling,
+            1 => ImageStage::Loading,
+            _ => ImageStage::Other,
+        };
+        (p.on_progress)(stage, done.max(0) as u32, total.max(0) as u32)
     }))
     .unwrap_or(false)
 }
@@ -129,20 +145,21 @@ impl ImageEngine {
         })
     }
 
-    /// Paints one picture. `on_step(done, total)` runs after each sampling
-    /// step; return false to cancel (then the result is `Ok(None)`).
+    /// Paints one picture. `on_progress(stage, done, total)` runs as the
+    /// work moves on (after each sampling step, while loading weights);
+    /// return false to cancel (then the result is `Ok(None)`).
     pub fn generate(
         &mut self,
         options: &ImageOptions,
         max_width: u32,
         max_height: u32,
-        on_step: &mut dyn FnMut(u32, u32) -> bool,
+        on_progress: &mut dyn FnMut(ImageStage, u32, u32) -> bool,
     ) -> Result<Option<Picture>> {
         let opts = ffi::c_string("options", options.as_str())?;
         let cap = (max_width as usize) * (max_height as usize) * 3;
         let mut rgb = vec![0u8; cap];
         let (mut w, mut h) = (0i32, 0i32);
-        let mut progress = Progress { on_step };
+        let mut progress = Progress { on_progress };
         let mut err = err_buffer();
         // SAFETY: handle is live; the buffer holds `cap` bytes; `progress`
         // outlives the call.
@@ -154,7 +171,7 @@ impl ImageEngine {
                 cap,
                 &raw mut w,
                 &raw mut h,
-                Some(on_progress),
+                Some(report_progress),
                 std::ptr::from_mut(&mut progress).cast(),
                 err.as_mut_ptr(),
                 err.len(),

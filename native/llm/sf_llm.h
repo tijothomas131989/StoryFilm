@@ -22,6 +22,10 @@ typedef struct {
 // Called with each new piece of text. Return false to stop early.
 typedef bool (*sf_llm_piece_cb)(const char* piece, void* user);
 
+// Called while the prompt is read: before the first batch (done = 0) and
+// after each batch of up to 512 tokens. Return false to stop early.
+typedef bool (*sf_llm_read_cb)(int32_t done, int32_t total, void* user);
+
 // "llama.cpp <label>" and the CPU features in use. Static string.
 const char* sf_llm_version(void);
 
@@ -32,10 +36,11 @@ sf_llm* sf_llm_load(const char* model_path, int32_t n_ctx, int32_t n_threads, ch
 // grammar: GBNF text with a "root" rule, or NULL for free text.
 // max_tokens is cut to the room left in the context.
 // temperature <= 0 picks the most likely token each time.
-// Returns 0 when done, 1 when stopped by the callback, -1 on error (see err).
+// read_cb and cb may be NULL; both get the same user pointer.
+// Returns 0 when done, 1 when stopped by a callback, -1 on error (see err).
 int32_t sf_llm_generate(sf_llm* llm, const char* prompt, const char* grammar, int32_t max_tokens,
-                        float temperature, uint32_t seed, sf_llm_piece_cb cb, void* user,
-                        sf_llm_stats* stats, char* err, size_t err_len);
+                        float temperature, uint32_t seed, sf_llm_read_cb read_cb, sf_llm_piece_cb cb,
+                        void* user, sf_llm_stats* stats, char* err, size_t err_len);
 
 void sf_llm_free(sf_llm* llm);
 

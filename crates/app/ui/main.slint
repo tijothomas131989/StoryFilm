@@ -231,6 +231,8 @@ export component MainWindow inherits Window {
     in property <string> speed-status: "Tick the models to test, then press Run.";
     in property <float> speed-progress: -1;
     in property <string> speed-detail;
+    // The running model: step, elapsed time, speed, last progress.
+    in property <string> speed-live;
     in property <string> results-text;
     in property <[DirectorItem]> directors;
     in property <[PictureItem]> pictures;
@@ -363,6 +365,10 @@ export component MainWindow inherits Window {
                     text: root.speed-detail;
                     color: #b8c0e0;
                 }
+                if root.speed-live != "": Card {
+                    Heading { text: "Running now"; }
+                    Body { text: root.speed-live; }
+                }
 
                 if root.directors.length > 0: Heading { text: "Shot scripts (Malayalam sample story)"; }
                 for d in root.directors: DirectorCard {
@@ -373,7 +379,7 @@ export component MainWindow inherits Window {
                     item: p;
                 }
                 if root.results-text != "": Card {
-                    Heading { text: "Results (this is what Copy results copies)"; }
+                    Heading { text: "Results (Copy results copies this, and Running now)"; }
                     Body {
                         text: root.results-text;
                         font-size: 12px;

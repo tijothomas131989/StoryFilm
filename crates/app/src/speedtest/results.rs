@@ -33,11 +33,74 @@ pub struct Results {
     pub interruptions: BTreeMap<String, u32>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Running {
     pub id: String,
     pub started_ms: u64,
+    // Live progress: shown while the model runs, copied with the results,
+    // and kept on the phone so a crash still says where it was.
+    pub name: String,
+    /// What it is doing, e.g. "director: writing the answer".
+    pub step: String,
+    pub step_started_ms: u64,
+    /// How far the step got, in `unit`s ("tokens", "steps", "tensors").
+    /// `total` is 0 when unknown.
+    pub done: u64,
+    pub total: u64,
+    pub unit: String,
+    /// `unit`s per second during this step; 0 until measured.
+    pub speed: f64,
+    pub last_progress_ms: u64,
+}
+
+impl Running {
+    /// Plain lines about the running model, as of `now_ms`.
+    pub fn lines(&self, now_ms: u64) -> Vec<String> {
+        let ago = |ms: u64| duration(now_ms.saturating_sub(ms) as f64 / 1000.0);
+        let mut l = vec![format!(
+            "Now testing: {} · {} so far",
+            if self.name.is_empty() {
+                &self.id
+            } else {
+                &self.name
+            },
+            ago(self.started_ms)
+        )];
+        if !self.step.is_empty() {
+            l.push(format!(
+                "Step: {} · for {}",
+                self.step,
+                ago(self.step_started_ms)
+            ));
+        }
+        if let Some(p) = self.progress_words() {
+            l.push(format!("Progress: {p}"));
+        }
+        if self.last_progress_ms > 0 {
+            l.push(format!("Last progress: {} ago", ago(self.last_progress_ms)));
+        }
+        l
+    }
+
+    /// "412 tokens · 7.9 tokens/s", "step 3 of 4 · 14.2 s per step".
+    pub fn progress_words(&self) -> Option<String> {
+        if self.unit.is_empty() || (self.done == 0 && self.total == 0) {
+            return None;
+        }
+        let amount = match (self.unit.as_str(), self.total) {
+            ("steps", 0) => format!("step {}", self.done),
+            ("steps", t) => format!("step {} of {t}", self.done),
+            (u, 0) => format!("{} {u}", self.done),
+            (u, t) => format!("{} of {t} {u}", self.done),
+        };
+        let rate = match self.unit.as_str() {
+            _ if self.speed <= 0.0 => String::new(),
+            "steps" => format!(" · {:.1} s per step", 1.0 / self.speed),
+            u => format!(" · {:.1} {u}/s", self.speed),
+        };
+        Some(amount + &rate)
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -136,6 +199,11 @@ impl Results {
 
     /// The text behind the Copy button.
     pub fn report(&self) -> String {
+        self.report_at(now_ms())
+    }
+
+    /// The report as of `now_ms` (for the "so far" and "ago" times).
+    pub fn report_at(&self, now_ms: u64) -> String {
         let mut r = String::new();
         let line = |r: &mut String, s: String| {
             r.push_str(&s);
@@ -215,6 +283,13 @@ impl Results {
             );
         }
 
+        if let Some(run) = &self.current {
+            r.push('\n');
+            for l in run.lines(now_ms) {
+                line(&mut r, l);
+            }
+        }
+
         r.push_str("\nDirector models (Malayalam sample story):\n");
         if self.directors.is_empty() {
             r.push_str("- none tested\n");
@@ -248,6 +323,21 @@ impl Results {
                         ),
                     },
                 );
+            }
+            if !d.steps.is_empty() {
+                let steps: Vec<String> = d
+                    .steps
+                    .iter()
+                    .map(|s| {
+                        let tries = if s.tries > 1 {
+                            format!(" ({} tries)", s.tries)
+                        } else {
+                            String::new()
+                        };
+                        format!("{} {}{tries}", s.step, duration(s.ms as f64 / 1000.0))
+                    })
+                    .collect();
+                line(&mut r, format!("    Steps: {}", steps.join(", ")));
             }
             for c in &d.calls {
                 line(
@@ -317,6 +407,13 @@ impl Results {
         }
         r
     }
+}
+
+/// Milliseconds since 1970, from the phone's clock.
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
 }
 
 /// "3 min 12 s".
@@ -425,5 +522,60 @@ mod tests {
         let back = Results::load(&path).unwrap();
         assert_eq!(back.report(), text);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn running_model_is_in_the_copy() {
+        let mut r = Results::default();
+        r.directors.push(DirectorResult {
+            name: "Qwen3 4B (director)".into(),
+            ok: true,
+            steps: vec![
+                StepTime {
+                    step: "reader".into(),
+                    ms: 62_000,
+                    tries: 1,
+                },
+                StepTime {
+                    step: "director".into(),
+                    ms: 130_000,
+                    tries: 2,
+                },
+            ],
+            ..DirectorResult::default()
+        });
+        r.current = Some(Running {
+            id: "flux2_klein_4b".into(),
+            name: "FLUX.2 klein 4B (pictures)".into(),
+            started_ms: 1_000_000,
+            step: "picture 2 of 3: painting".into(),
+            step_started_ms: 1_300_000,
+            done: 3,
+            total: 4,
+            unit: "steps".into(),
+            speed: 1.0 / 14.2,
+            last_progress_ms: 1_340_000,
+        });
+        let text = r.report_at(1_343_000);
+        for want in [
+            "Now testing: FLUX.2 klein 4B (pictures) · 5 min 43 s so far",
+            "Step: picture 2 of 3: painting · for 43.0 s",
+            "Progress: step 3 of 4 · 14.2 s per step",
+            "Last progress: 3.0 s ago",
+            "Steps: reader 1 min 2 s, director 2 min 10 s (2 tries)",
+        ] {
+            assert!(text.contains(want), "missing {want:?} in:\n{text}");
+        }
+        // Writing tokens reads as a speed.
+        let run = Running {
+            done: 412,
+            unit: "tokens".into(),
+            speed: 7.9,
+            ..Running::default()
+        };
+        assert_eq!(
+            run.progress_words().as_deref(),
+            Some("412 tokens · 7.9 tokens/s")
+        );
     }
 }

@@ -14,7 +14,7 @@ use slint::{ComponentHandle, PhysicalSize, PlatformError, Rgb8Pixel};
 use storyfilm::demo;
 use storyfilm::speedtest::{
     self,
-    results::{DirectorResult, PictureResult, PictureShot, Results},
+    results::{DirectorResult, PictureResult, PictureShot, Results, Running},
 };
 use storyfilm_adapter_fake::png;
 use storyfilm_application::StopSignal;
@@ -187,6 +187,27 @@ fn screen_draws_before_and_after_a_run() {
     let results = capture(&window);
     assert_ne!(results.rgb, speed.rgb);
     save("3-speed-results.png", &results);
+
+    // While a model runs: the live panel at the top of the results.
+    let run = Running {
+        id: "flux2_klein_4b".into(),
+        name: "FLUX.2 klein 4B (pictures)".into(),
+        started_ms: 1_000_000,
+        step: "picture 2 of 3: painting".into(),
+        step_started_ms: 1_300_000,
+        done: 3,
+        total: 4,
+        unit: "steps".into(),
+        speed: 1.0 / 14.2,
+        last_progress_ms: 1_340_000,
+    };
+    ui.set_speed_running(true);
+    ui.set_speed_status("Painting with FLUX.2 klein 4B".into());
+    ui.set_speed_progress(0.5);
+    ui.set_speed_live(run.lines(1_343_000).join("\n").into());
+    let running = capture(&window);
+    assert_ne!(running.rgb, results.rgb, "the live panel shows");
+    save("4-speed-running.png", &running);
 
     std::fs::remove_dir_all(root).unwrap();
 }

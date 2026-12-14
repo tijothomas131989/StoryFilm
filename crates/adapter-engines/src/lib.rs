@@ -14,9 +14,9 @@ pub mod image;
 pub mod llm;
 pub mod painter;
 
-pub use director::LlmLanguageModel;
-pub use image::{ImageEngine, ImageOptions, Picture};
-pub use llm::{Llm, LlmStats};
+pub use director::{DirectorProgress, LlmLanguageModel};
+pub use image::{ImageEngine, ImageOptions, ImageStage, Picture};
+pub use llm::{Llm, LlmProgress, LlmStats};
 pub use painter::{PictureFiles, SdImageModel, picture_prompt};
 
 /// Something an engine could not do, in plain words.

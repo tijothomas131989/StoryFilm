@@ -2,6 +2,7 @@
 #include "sf_llm.h"
 
 #include <chrono>
+#include <climits>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
@@ -110,8 +111,13 @@ extern "C" sf_llm* sf_llm_load(const char* model_path, int32_t n_ctx, int32_t n_
 
 namespace {
 
+constexpr int32_t STOPPED = INT32_MIN;
+
 // Feeds tokens[0..n) at positions pos0.. and asks for logits of the last one.
-int32_t feed(sf_llm* llm, const llama_token* tokens, int32_t n, llama_pos pos0) {
+// read_cb (may be NULL) hears how many are read; returns STOPPED if it says stop.
+int32_t feed(sf_llm* llm, const llama_token* tokens, int32_t n, llama_pos pos0,
+             sf_llm_read_cb read_cb = nullptr, void* user = nullptr) {
+    if (read_cb && !read_cb(0, n, user)) return STOPPED;
     for (int32_t start = 0; start < n; start += llm->n_batch) {
         const int32_t count = std::min(llm->n_batch, n - start);
         llama_batch_ext_clear(llm->batch);
@@ -125,6 +131,7 @@ int32_t feed(sf_llm* llm, const llama_token* tokens, int32_t n, llama_pos pos0) 
         }
         const int32_t ret = llama_process(llm->ctx, LLAMA_PROCESS_TYPE_DECODE, llm->batch);
         if (ret != 0) return ret;
+        if (read_cb && !read_cb(start + count, n, user)) return STOPPED;
     }
     return 0;
 }
@@ -132,8 +139,9 @@ int32_t feed(sf_llm* llm, const llama_token* tokens, int32_t n, llama_pos pos0) 
 }  // namespace
 
 extern "C" int32_t sf_llm_generate(sf_llm* llm, const char* prompt, const char* grammar, int32_t max_tokens,
-                                   float temperature, uint32_t seed, sf_llm_piece_cb cb, void* user,
-                                   sf_llm_stats* stats, char* err, size_t err_len) {
+                                   float temperature, uint32_t seed, sf_llm_read_cb read_cb,
+                                   sf_llm_piece_cb cb, void* user, sf_llm_stats* stats, char* err,
+                                   size_t err_len) {
     if (!llm || !prompt || max_tokens < 1) {
         set_err(err, err_len, "bad arguments");
         return -1;
@@ -186,8 +194,12 @@ extern "C" int32_t sf_llm_generate(sf_llm* llm, const char* prompt, const char* 
     }
 
     auto t0 = Clock::now();
-    int32_t ret = feed(llm, tokens.data(), n, 0);
+    int32_t ret = feed(llm, tokens.data(), n, 0, read_cb, user);
     st.prompt_ms = ms_since(t0);
+    if (ret == STOPPED) {
+        llama_sampler_free(chain);
+        return 1;
+    }
     if (ret != 0) {
         llama_sampler_free(chain);
         set_err(err, err_len, "the model stopped while reading (code %d)", ret);

@@ -12,8 +12,15 @@ extern "C" {
 
 typedef struct sf_image sf_image;
 
-// Called after each sampling step. Return false to cancel.
-typedef bool (*sf_image_progress_cb)(int32_t step, int32_t total, void* user);
+// What the engine is doing, for sf_image_progress_cb.
+enum {
+    SF_IMAGE_SAMPLING = 0,  // painting: done/total are steps
+    SF_IMAGE_LOADING = 1,   // loading the weights: done/total are tensors
+    SF_IMAGE_OTHER = 2,     // reading the prompt, decoding the picture, ...
+};
+
+// Called as the work moves on. Return false to cancel.
+typedef bool (*sf_image_progress_cb)(int32_t stage, int32_t done, int32_t total, void* user);
 
 // "stable-diffusion.cpp <label>". Static string.
 const char* sf_image_version(void);

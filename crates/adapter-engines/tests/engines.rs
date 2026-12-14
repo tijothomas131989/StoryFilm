@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use storyfilm_adapter_engines::llm::{self, JSON_OBJECT_GRAMMAR};
+use storyfilm_adapter_engines::llm::{self, JSON_OBJECT_GRAMMAR, LlmProgress};
 use storyfilm_adapter_engines::{ImageEngine, ImageOptions, Llm, image};
 
 fn engines_available() -> bool {
@@ -50,7 +50,7 @@ fn missing_files_are_errors_not_crashes() {
                 .int("width", 64)
                 .int("height", 64)
                 .int("sample.steps", 1);
-            let r = engine.generate(&request, 64, 64, &mut |_, _| true);
+            let r = engine.generate(&request, 64, 64, &mut |_, _, _| true);
             assert!(r.is_err(), "a missing model must fail: {r:?}");
         }
     }
@@ -66,7 +66,7 @@ fn small_model_answers_in_json() {
         return;
     };
     let mut llm = Llm::load(Path::new(&model), 1024, 2).unwrap();
-    let mut seen = 0;
+    let (mut seen, mut read) = (0, Vec::new());
     let answer = llm
         .generate(
             "Once upon a time",
@@ -74,8 +74,11 @@ fn small_model_answers_in_json() {
             48,
             0.0,
             1,
-            &mut |n| {
-                seen = n;
+            &mut |p| {
+                match p {
+                    LlmProgress::Reading { done, total } => read.push((done, total)),
+                    LlmProgress::Writing { tokens } => seen = tokens,
+                }
                 true
             },
         )
@@ -85,10 +88,24 @@ fn small_model_answers_in_json() {
     assert!(answer.stats.prompt_tokens > 0);
     assert!(answer.stats.generated_tokens > 0);
     assert_eq!(seen, answer.stats.generated_tokens as usize);
+    // Reading the prompt is reported: from 0 to all of it.
+    let all = answer.stats.prompt_tokens as usize;
+    assert_eq!(read.first(), Some(&(0, all)), "{read:?}");
+    assert_eq!(read.last(), Some(&(all, all)), "{read:?}");
 
-    // Stopping early works.
+    // Stopping early works, while writing and while reading.
     let stopped = llm
-        .generate("Once", None, 48, 0.0, 1, &mut |n| n < 3)
+        .generate("Once", None, 48, 0.0, 1, &mut |p| match p {
+            LlmProgress::Writing { tokens } => tokens < 3,
+            LlmProgress::Reading { .. } => true,
+        })
         .unwrap();
     assert!(stopped.stopped);
+    let stopped = llm
+        .generate("Once upon a time", None, 48, 0.0, 1, &mut |p| {
+            !matches!(p, LlmProgress::Reading { .. })
+        })
+        .unwrap();
+    assert!(stopped.stopped);
+    assert_eq!(stopped.stats.generated_tokens, 0);
 }

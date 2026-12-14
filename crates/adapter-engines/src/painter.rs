@@ -11,7 +11,7 @@ use storyfilm_application::ports::{ImageModel, Model, PaintRequest, PortError};
 use storyfilm_domain::models::PictureSetup;
 use storyfilm_domain::shotscript::{Framing, Pose, Weather};
 
-use crate::image::{self, ImageEngine, ImageOptions};
+use crate::image::{self, ImageEngine, ImageOptions, ImageStage};
 
 /// Model files on the phone for one [`PictureSetup`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,8 +39,9 @@ pub struct PaintLog {
     pub pictures: Vec<PaintRecord>,
 }
 
-/// Called with (step done, steps in total).
-pub type StepProgress = Box<dyn FnMut(u32, u32) + Send>;
+/// Called with what the engine is doing, done and total (steps while
+/// painting, tensors while loading).
+pub type StepProgress = Box<dyn FnMut(ImageStage, u32, u32) + Send>;
 
 pub struct SdImageModel {
     label: String,
@@ -217,18 +218,20 @@ impl ImageModel for SdImageModel {
         let mut steps = 0u32;
         let stop = self.stop.clone();
         let progress = &mut self.progress;
-        let mut on_step = |done: u32, total: u32| {
-            if first_step_ms == 0 && done > 0 {
-                first_step_ms = started.elapsed().as_millis() as u64;
+        let mut on_progress = |stage: ImageStage, done: u32, total: u32| {
+            if stage == ImageStage::Sampling {
+                if first_step_ms == 0 && done > 0 {
+                    first_step_ms = started.elapsed().as_millis() as u64;
+                }
+                steps = total;
             }
-            steps = total;
             if let Some(p) = progress.as_mut() {
-                p(done, total);
+                p(stage, done, total);
             }
             !stop.is_requested()
         };
         let picture = engine
-            .generate(&o, r.width, r.height, &mut on_step)
+            .generate(&o, r.width, r.height, &mut on_progress)
             .map_err(|e| PortError::new(format!("the picture model failed: {e}")))?
             .ok_or_else(|| PortError::new("stopped"))?;
         let total_ms = started.elapsed().as_millis() as u64;

@@ -149,6 +149,16 @@ The app asks for INTERNET only to download models, voices and fonts.
   download service comes with stage 2's long-job work.
 - Story keeper writes character and place looks in English, because the
   picture models read English.
+- While a model runs, a "Running now" panel shows the step, how long the
+  model and the step have run, the speed (tokens per second while reading
+  and writing; seconds per step while painting; tensors while loading)
+  and how long ago the last progress came. "Last progress" is how to tell
+  slow from stuck: it should stay under a minute. Copy results includes
+  the panel. The engines report reading the prompt (each 512-token batch)
+  and loading picture weights, which used to be silent for minutes.
+- The live record is saved every 5 seconds (speedtest/live.json). After a
+  crash or memory kill, the failure says where the model was ("Last seen:
+  director: writing the answer, 412 tokens, 3 min 5 s in").
 
 ## D17. Realistic Vision: testing only
 

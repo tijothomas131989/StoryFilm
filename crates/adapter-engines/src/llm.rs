@@ -42,6 +42,7 @@ fn per_second(tokens: i32, ms: f64) -> f64 {
 type VersionFn = unsafe extern "C" fn() -> *const c_char;
 type LoadFn = unsafe extern "C" fn(*const c_char, i32, i32, *mut c_char, usize) -> *mut c_void;
 type PieceCb = unsafe extern "C" fn(*const c_char, *mut c_void) -> bool;
+type ReadCb = unsafe extern "C" fn(i32, i32, *mut c_void) -> bool;
 type GenerateFn = unsafe extern "C" fn(
     *mut c_void,
     *const c_char,
@@ -49,6 +50,7 @@ type GenerateFn = unsafe extern "C" fn(
     i32,
     f32,
     u32,
+    Option<ReadCb>,
     Option<PieceCb>,
     *mut c_void,
     *mut LlmStats,
@@ -83,14 +85,35 @@ unsafe impl Send for Llm {}
 pub struct Answer {
     pub text: String,
     pub stats: LlmStats,
-    /// True when `on_token` asked to stop early.
+    /// True when `on_progress` asked to stop early.
     pub stopped: bool,
+}
+
+/// Progress of one answer, for `Llm::generate`'s callback.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LlmProgress {
+    /// Reading the prompt: tokens read so far, of `total`.
+    Reading { done: usize, total: usize },
+    /// Writing the answer: tokens written so far.
+    Writing { tokens: usize },
 }
 
 struct Collect<'a> {
     bytes: Vec<u8>,
     tokens: usize,
-    on_token: &'a mut dyn FnMut(usize) -> bool,
+    on_progress: &'a mut dyn FnMut(LlmProgress) -> bool,
+}
+
+unsafe extern "C" fn on_read(done: i32, total: i32, user: *mut c_void) -> bool {
+    catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: as in `on_piece`.
+        let c = unsafe { &mut *user.cast::<Collect<'_>>() };
+        (c.on_progress)(LlmProgress::Reading {
+            done: done.max(0) as usize,
+            total: total.max(0) as usize,
+        })
+    }))
+    .unwrap_or(false)
 }
 
 unsafe extern "C" fn on_piece(piece: *const c_char, user: *mut c_void) -> bool {
@@ -104,7 +127,7 @@ unsafe extern "C" fn on_piece(piece: *const c_char, user: *mut c_void) -> bool {
         // bytes and decode once at the end.
         c.bytes.extend_from_slice(bytes);
         c.tokens += 1;
-        (c.on_token)(c.tokens)
+        (c.on_progress)(LlmProgress::Writing { tokens: c.tokens })
     }))
     .unwrap_or(false)
 }
@@ -134,8 +157,9 @@ impl Llm {
     }
 
     /// Answers a formatted prompt. `grammar` (GBNF, root rule `root`) forces
-    /// the shape of the answer, for example JSON. `on_token` gets the count
-    /// of tokens written so far; return false to stop.
+    /// the shape of the answer, for example JSON. `on_progress` hears how
+    /// far reading the prompt and writing the answer got; return false to
+    /// stop.
     pub fn generate(
         &mut self,
         prompt: &str,
@@ -143,7 +167,7 @@ impl Llm {
         max_tokens: u32,
         temperature: f32,
         seed: u32,
-        on_token: &mut dyn FnMut(usize) -> bool,
+        on_progress: &mut dyn FnMut(LlmProgress) -> bool,
     ) -> Result<Answer> {
         let prompt = ffi::c_string("prompt", prompt)?;
         let grammar = grammar.map(|g| ffi::c_string("grammar", g)).transpose()?;
@@ -151,7 +175,7 @@ impl Llm {
         let mut collect = Collect {
             bytes: Vec::with_capacity(8 * 1024),
             tokens: 0,
-            on_token,
+            on_progress,
         };
         let mut stats = LlmStats::default();
         let mut err = err_buffer();
@@ -166,6 +190,7 @@ impl Llm {
                 max_tokens,
                 temperature,
                 seed,
+                Some(on_read),
                 Some(on_piece),
                 ptr::from_mut(&mut collect).cast(),
                 &raw mut stats,
