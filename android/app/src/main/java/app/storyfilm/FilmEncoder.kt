@@ -383,8 +383,9 @@ object FilmEncoder {
                 EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
                 if (surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface)
                 if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
+                // No eglTerminate: the display is shared with the app's own
+                // screen drawing; only this clip's context and surface go.
                 EGL14.eglReleaseThread()
-                EGL14.eglTerminate(display)
             }
             runCatching { codec.stop() }
             runCatching { codec.release() }

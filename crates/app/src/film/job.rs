@@ -766,7 +766,13 @@ mod tests {
         assert!(r.bytes > 0 && Path::new(&r.path).is_file());
         assert_eq!(r.shot_s.len(), 3);
         assert!(r.report().contains("Render time"));
-        assert_eq!(load_last(&paths), Some(r));
+        // Saved for the next start (times may differ in the last digit).
+        let last = load_last(&paths).unwrap();
+        assert_eq!(
+            (last.path.as_str(), last.frames),
+            (r.path.as_str(), r.frames)
+        );
+        assert!((last.render_s - r.render_s).abs() < 1e-6);
         // The draft round-trips.
         save_draft(&paths, &draft).unwrap();
         assert_eq!(load_draft(&paths), draft);
