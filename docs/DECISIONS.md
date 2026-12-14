@@ -34,7 +34,7 @@ Revisit when the real encoder is added.
 
 ## D5. Android build
 
-cargo-ndk builds `libstoryfilm.so` for arm64-v8a with NDK r29 (16 KB pages
+cargo-ndk builds `libstoryfilm.so` for arm64-v8a with NDK r30 (16 KB pages
 by default); Gradle packages it with a tiny Kotlin `NativeActivity`
 subclass. CI checks 16 KB alignment of every `.so` and of the APK, and that
 the APK has no INTERNET permission. minSdk 26 (Android 8), target 36.
@@ -84,11 +84,11 @@ not made, logcat shows a crash, a crash report exists or the crash screen
 shows. Logcat and screenshots are uploaded. CI also checks the `.so` for
 symbols no NDK library provides (`ci/check-native-lib.py`).
 
-## D12. NDK r29 (the first crash)
+## D12. NDK r30 (the first crash)
 
 The first APKs closed at once on open. Cause: Skia's prebuilt library
 (pulled in by Slint) calls the C++ function `std::__hash_memory`. The C++
 runtime in NDK r28 does not have it, so Android refused to load
 `libstoryfilm.so`. `ci/check-native-lib.py` found it in both arm64 and
-x86_64 builds. Fix: build with NDK r29. CI now fails if any symbol is
+x86_64 builds. NDK r29 lacks it too. Fix: build with NDK r30. CI now fails if any symbol is
 missing, so this cannot ship again unnoticed.

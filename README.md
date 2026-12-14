@@ -73,7 +73,7 @@ Everything builds in the cloud with GitHub Actions
 (`.github/workflows/ci.yml`). Every push runs:
 
 1. format check, clippy and all tests (`cargo test --workspace`)
-2. the Rust library for arm64 with the Android NDK r29 (16 KB pages)
+2. the Rust library for arm64 with the Android NDK r30 (16 KB pages)
 3. the APK with Gradle, then checks it has 16 KB alignment and no
    internet permission
 

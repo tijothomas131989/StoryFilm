@@ -41,14 +41,20 @@ runs:
     - name: Android SDK parts (NDK r29, platform 36, build tools 36)
       shell: bash
       run: |
-        # r29, not r28: Skia's prebuilt library (via Slint) calls
-        # std::__hash_memory, which only newer libc++ has. With r28 the
-        # app crashed on open ("cannot locate symbol"). See D12.
-        NDK_VERSION=29.0.14206865
+        # Skia's prebuilt library (via Slint) calls std::__hash_memory,
+        # which only newer libc++ has. With r28 the app crashed on open
+        # ("cannot locate symbol"), and r29 lacks it too. See D12.
+        NDK_VERSION=30.0.16248370
         SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
         echo "NDK versions on offer:"
         "$SDKM" --list 2>/dev/null | grep -oE "ndk;[0-9.]+[^ ]*" | sort -uV | tail -8 || true
         (yes || true) | "$SDKM" "ndk;$NDK_VERSION" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+        echo "Which NDKs have std::__hash_memory (needed by Skia):"
+        for d in "$ANDROID_HOME"/ndk/*/; do
+          a=$(ls "$d"toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_static.a 2>/dev/null) || continue
+          if "$d"toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm -C --defined-only "$a" 2>/dev/null | grep -q "__hash_memory"; then
+            echo "  $(basename "$d"): yes"; else echo "  $(basename "$d"): no"; fi
+        done
         # The runner also has an older NDK; point both names at ours.
         echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
         echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
