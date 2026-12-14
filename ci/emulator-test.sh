@@ -59,6 +59,12 @@ if grep -qE "$CRASH_RE" "$OUT/logcat.txt"; then
   grep -E -B3 -A25 "$CRASH_RE" "$OUT/logcat.txt" | head -80
 fi
 grep -q "storyfilm .* starting" "$OUT/logcat.txt" || fail "the Rust side never logged that it started"
+# Both AI engines load (libsf_llm.so, libsf_image.so) and the Kotlin
+# bridge answers (it reads the phone).
+grep -E "engines: llama\.cpp .* / stable-diffusion\.cpp" "$OUT/logcat.txt" | head -1
+grep -qE "engines: llama\.cpp .* / stable-diffusion\.cpp" "$OUT/logcat.txt" || fail "the AI engines did not load"
+grep -E "storyfilm.*phone: " "$OUT/logcat.txt" | head -1
+grep -qE "storyfilm.*phone: " "$OUT/logcat.txt" || fail "the Kotlin bridge did not answer"
 if [ -s "$OUT/crash-report.txt" ]; then
   fail "the app saved a crash report"
   cat "$OUT/crash-report.txt"

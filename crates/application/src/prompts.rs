@@ -31,8 +31,10 @@ fn instructions(role: Role) -> &'static str {
         }
         Role::StoryKeeper => {
             "You write the story bible: every character and every place, with \
-             a short look that stays the same for the whole film. Ids are \
-             lowercase English letters, digits or _.\n\
+             a short look that stays the same for the whole film. Names are in \
+             the story's language. Every look is in English (a picture model \
+             reads it): age, clothes, colours, surroundings. Ids are lowercase \
+             English letters, digits or _.\n\
              Answer with JSON only: {\"characters\": [{\"id\": \"…\", \"name\": \"…\", \
              \"look\": \"…\"}], \"sets\": [{\"id\": \"…\", \"name\": \"…\", \"look\": \"…\"}]}"
         }

@@ -6,6 +6,7 @@ pub mod board;
 pub mod crash;
 pub mod demo;
 pub mod platform;
+mod speed_ui;
 pub mod speedtest;
 mod ui;
 

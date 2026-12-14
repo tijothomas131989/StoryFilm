@@ -155,14 +155,14 @@ fn answer<T: serde::de::DeserializeOwned>(reply: &str) -> Result<T, String> {
 }
 
 /// The platform this build runs on.
-pub fn current() -> Box<dyn Platform> {
+pub fn current() -> std::sync::Arc<dyn Platform> {
     #[cfg(target_os = "android")]
     {
-        Box::new(android::AndroidPlatform)
+        std::sync::Arc::new(android::AndroidPlatform)
     }
     #[cfg(not(target_os = "android"))]
     {
-        Box::new(HostPlatform)
+        std::sync::Arc::new(HostPlatform)
     }
 }
 

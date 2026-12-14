@@ -98,6 +98,7 @@ pub fn run(root: PathBuf, autorun: bool) -> Result<(), slint::PlatformError> {
 /// Builds the screen, shows the saved state and connects the buttons.
 pub fn setup(root: PathBuf) -> Result<MainWindow, slint::PlatformError> {
     let ui = MainWindow::new()?;
+    crate::speed_ui::connect(&ui, &root);
     let app = Rc::new(App {
         root,
         stop: StopSignal::new(),
