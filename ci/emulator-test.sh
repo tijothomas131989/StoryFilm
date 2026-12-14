@@ -146,9 +146,22 @@ sleep 4
 adb exec-out screencap -p > "$OUT/screen-after-film.png" || true
 adb shell dumpsys activity activities | grep -E "ResumedActivity|topResumedActivity" > "$OUT/activities.txt" || true
 cat "$OUT/activities.txt"
+# The emulator's adb link can drop for a moment during a big copy: wait
+# for it, and copy the film again until its size matches what the phone
+# wrote down.
+adb wait-for-device
 adb shell run-as "$PKG" cat files/crash-report.txt > "$OUT/crash-report.txt" 2>/dev/null || true
 adb shell run-as "$PKG" cat "$LAST" > "$OUT/film-facts.json" 2>/dev/null || true
-adb exec-out run-as "$PKG" cat "$MP4" > "$OUT/test-film.mp4" 2>/dev/null || true
+WANT=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("check",{}).get("bytes",0))' "$OUT/film-facts.json" 2>/dev/null || echo 0)
+for try in 1 2 3; do
+  adb wait-for-device
+  adb exec-out run-as "$PKG" cat "$MP4" > "$OUT/test-film.mp4" 2>/dev/null || true
+  GOT=$(stat -c %s "$OUT/test-film.mp4" 2>/dev/null || echo 0)
+  [ "$WANT" -gt 0 ] && [ "$GOT" = "$WANT" ] && break
+  echo "Film copy $try: $GOT of $WANT bytes; trying again."
+  sleep 3
+done
+adb wait-for-device
 adb logcat -d > "$OUT/logcat.txt"
 # Lines from the app's own processes, plus crash lines that name it.
 PIDS=$(adb shell pidof "$PKG" "$PKG:crash" 2>/dev/null | tr -s ' ' '|' | tr -d '\r')
