@@ -57,7 +57,18 @@ pub fn run(ctx: &Ctx) -> Result<String, String> {
     };
 
     // 1. The folder, through the real picker.
-    let picked = pick_folder(ctx);
+    // The test starts with the app; the picker needs its screen to be
+    // open, so wait for it (a person's tap always has it).
+    let mut picked = pick_folder(ctx);
+    for _ in 0..30 {
+        match &picked {
+            Err(e) if e.contains("open StoryFilm first") => {
+                std::thread::sleep(std::time::Duration::from_millis(500));
+                picked = pick_folder(ctx);
+            }
+            _ => break,
+        }
+    }
     say(format!("folder picker: {picked:?}"));
     let saved = ctx.store.load();
     let Some(folder) = ctx.store.folder_state(&saved).ready().cloned() else {
