@@ -5,6 +5,7 @@
 
 pub mod docs;
 pub mod resident;
+pub mod selftest;
 pub mod store;
 
 use std::path::{Path, PathBuf};
@@ -60,7 +61,7 @@ pub fn job() -> JobView {
     job_lock().clone()
 }
 
-fn set_detail(progress: f32, detail: String) {
+pub(crate) fn set_detail(progress: f32, detail: String) {
     let mut j = job_lock();
     j.progress = progress;
     j.detail = detail;

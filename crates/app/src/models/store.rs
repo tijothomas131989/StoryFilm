@@ -621,13 +621,14 @@ impl Store {
     }
 }
 
+/// "/proc/self/fd/N" for an open file: how engines read it in place.
 #[cfg(unix)]
-fn fd_path(f: &File) -> PathBuf {
+pub fn fd_path(f: &File) -> PathBuf {
     use std::os::fd::AsRawFd;
     PathBuf::from(format!("/proc/self/fd/{}", f.as_raw_fd()))
 }
 
 #[cfg(not(unix))]
-fn fd_path(_f: &File) -> PathBuf {
+pub fn fd_path(_f: &File) -> PathBuf {
     PathBuf::from("unsupported")
 }

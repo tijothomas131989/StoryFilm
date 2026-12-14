@@ -8,13 +8,37 @@ use slint::ComponentHandle;
 
 use crate::MainWindow;
 
-/// Opens the screen and runs until the app closes. With `autorun`, makes
-/// the test film at once (used by the emulator test).
-pub fn run(root: PathBuf, autorun: bool) -> Result<(), slint::PlatformError> {
-    let ui = setup(root)?;
-    if autorun {
-        log::info!("autorun: making the test film");
-        crate::film_ui::autorun(&ui);
+/// What the emulator test asks the app to do at start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Autorun {
+    /// Make the test film.
+    Film,
+    /// Test the model manager (see `models::selftest`).
+    Models,
+}
+
+/// Opens the screen and runs until the app closes. With `autorun`, starts
+/// a test at once (used by the emulator test).
+pub fn run(root: PathBuf, autorun: Option<Autorun>) -> Result<(), slint::PlatformError> {
+    let ui = setup(root.clone())?;
+    match autorun {
+        Some(Autorun::Film) => {
+            log::info!("autorun: making the test film");
+            crate::film_ui::autorun(&ui);
+        }
+        Some(Autorun::Models) => {
+            log::info!("autorun: testing the model manager");
+            ui.set_page(2);
+            if let Err(e) = crate::models::start(
+                "Testing the model manager",
+                &root,
+                crate::platform::current(),
+                crate::models::selftest::run,
+            ) {
+                log::error!("model test: could not start: {e}");
+            }
+        }
+        None => {}
     }
     ui.run()
 }

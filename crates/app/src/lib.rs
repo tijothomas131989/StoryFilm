@@ -33,9 +33,19 @@ fn android_main(app: slint::android::AndroidApp) {
     crash::install_panic_hook(files_dir.clone());
     log::info!("storyfilm {} starting", env!("CARGO_PKG_VERSION"));
 
-    // Test hook: the emulator test creates this file to press Run.
-    let autorun = files_dir.join("autorun");
-    let autorun = autorun.exists() && std::fs::remove_file(&autorun).is_ok();
+    // Test hook: the emulator test creates this file. Empty: make the
+    // test film; "models": the model manager test.
+    let autorun_file = files_dir.join("autorun");
+    let autorun = std::fs::read_to_string(&autorun_file)
+        .ok()
+        .filter(|_| std::fs::remove_file(&autorun_file).is_ok())
+        .map(|t| {
+            if t.trim() == "models" {
+                ui::Autorun::Models
+            } else {
+                ui::Autorun::Film
+            }
+        });
 
     if let Err(e) = slint::android::init(app) {
         log::error!("could not start Slint: {e}");
