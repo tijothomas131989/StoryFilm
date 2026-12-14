@@ -730,6 +730,15 @@ pub fn test_draft(paths: &Paths, platform: &dyn Platform) -> Result<Draft, Strin
             })
         })
         .unwrap_or_default();
+    for (i, p) in photos.iter().enumerate() {
+        let found =
+            std::fs::read_to_string(faces_path(p)).unwrap_or_else(|e| format!("none ({e})"));
+        log::info!(
+            "test picture {}: faces file: {}",
+            i + 1,
+            found.chars().take(300).collect::<String>()
+        );
+    }
     let with_faces = photos.iter().filter(|p| faces_focus(p).is_some()).count();
     log::info!(
         "test pictures: {} photos, {with_faces} with faces",

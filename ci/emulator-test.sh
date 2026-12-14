@@ -95,6 +95,7 @@ grep -q "Making your film" "$OUT/notifications-while-rendering.txt" \
   || fail "no progress notification while rendering"
 grep -q "Your film is ready" "$OUT/notifications-after.txt" || fail "no 'film ready' notification"
 grep -E "film ready: " "$OUT/logcat.txt" | head -1
+grep -E "test pictures?|picture [0-9]+: (keeping|no faces)" "$OUT/logcat.txt" | head -12
 grep -q "test pictures: 3 photos, 1 with faces" "$OUT/logcat.txt" \
   || fail "the test film did not use the photos shipped with the app, or found no face in the portrait"
 
