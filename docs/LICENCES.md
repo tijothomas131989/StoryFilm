@@ -21,6 +21,8 @@ Checked on 13 Dec 2026 against crates.io and each project's own licence files.
 | LLVM libc++ (static, `c++_static`) | NDK r30 | Apache-2.0 WITH LLVM-exception | Linked into `libstoryfilm.so` by Skia's build, and into both engine libraries. |
 | jni (direct use), ndk-context | 0.22.4, 0.1.1 | MIT OR Apache-2.0 | Rust calls `StoryFilmApp.bridge` in Kotlin. Both were already in the app via Slint. |
 | libloading | 0.8.9 | ISC | Opens the engine libraries at run time. |
+| Android platform parts (MediaCodec, MediaMuxer, MediaExtractor, EGL/GLES 2, StaticLayout, VideoView, photo picker) | in Android | Part of the phone's system | Video encoding, captions, playback, picking. Nothing added to the APK. |
+| Phone system fonts (for captions) | on the phone | Mostly Noto (OFL-1.1) and Roboto (Apache-2.0) | Not shipped in the APK; the phone draws with its own fonts. Our own fonts come in stage 3. |
 | llama.cpp (in `libsf_llm.so`) | v1.1.1, commit 1579b025 | MIT | Language engine, with its own ggml (MIT). |
 | stable-diffusion.cpp (in `libsf_image.so`) | master-999f489 | MIT | Picture engine, with leejet's patched ggml (MIT). |
 | sd.cpp third party, compiled in | as pinned | Oniguruma BSD-2-Clause; utf8proc MIT (+ Unicode data licence); darts-clone BSD-2-Clause; nlohmann/json MIT; stb public domain / MIT; miniz public domain (Unlicense); kuba--/zip MIT | Text tokenisers and file reading. Not used: httplib, libwebp, libwebm, cutlass. |

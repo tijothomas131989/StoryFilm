@@ -142,7 +142,7 @@ object FilmFiles {
 
     /** Gives other apps read-only access to the film being shared. */
     class Provider : ContentProvider() {
-        override fun onCreate() = true
+        override fun onCreate(): Boolean = true
 
         private fun file(uri: Uri): File {
             val name = uri.lastPathSegment ?: throw SecurityException("no file")
@@ -157,11 +157,12 @@ object FilmFiles {
             return ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.MODE_READ_ONLY)
         }
 
-        override fun getType(uri: Uri) = "video/mp4"
+        override fun getType(uri: Uri): String = "video/mp4"
 
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor {
             val f = file(uri)
-            val cols = projection ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+            val cols: Array<String> =
+                projection?.map { it }?.toTypedArray() ?: arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
             val row = cols.map {
                 when (it) {
                     OpenableColumns.DISPLAY_NAME -> f.name
@@ -173,8 +174,9 @@ object FilmFiles {
         }
 
         override fun insert(uri: Uri, values: ContentValues?): Uri? = throw UnsupportedOperationException()
-        override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = throw UnsupportedOperationException()
-        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) =
+        override fun delete(uri: Uri, selection: String?, args: Array<out String>?): Int =
+            throw UnsupportedOperationException()
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?): Int =
             throw UnsupportedOperationException()
     }
 }

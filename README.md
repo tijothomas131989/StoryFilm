@@ -3,15 +3,17 @@
 StoryFilm turns a chapter (text or PDF) into a short narrated picture film,
 on an Android phone, offline. It is written in Rust.
 
-**Today it is a test build (stage 1: speed test).** It has two tabs:
+**Today it is a test build (stage 2: film engine).** It has two tabs:
 
+- **Make a film** turns 3 to 6 of your pictures into a real 720p MP4:
+  slow zoom and pan, cross-fades, rain, fog and light, captions in
+  Malayalam, Hindi or English. Play, Share and Save it. It keeps going
+  when you leave the app, with a progress notification.
 - **Speed test** runs real AI models on your phone: it downloads them,
   lets two director models write a shot script for the Malayalam sample
   story, and lets two picture models paint three shots. It measures speed,
   memory and heat, shows the shot scripts and pictures, and has a **Copy
   results** button.
-- **Test film** makes a film from a sample story with fake models, to test
-  every step of the film job.
 
 Stories never leave the phone. The internet is used only to download
 models (from Hugging Face). See `docs/DECISIONS.md` D15.
@@ -63,32 +65,36 @@ It works even when the app's main engine cannot load at all.
 5. When it is done, open **Show shot script** under each director and look
    at the pictures. Tap **Copy results** and paste them to Claude.
 
-**Test film tab**
+**Make a film tab**
 
-1. Pick a language and tap **Run**. Each step turns yellow while working,
-   then green. When it is done, you see a storyboard with one picture per
-   shot.
-2. Tap **Run**, then **Stop** while it is painting or rendering. Tap **Run**
-   again: finished steps turn blue ("saved earlier") and the job carries on
-   where it stopped. It also carries on after you close the app.
-3. **Start over** deletes the saved run for that language.
+1. Tap **Add from gallery** and pick 3 to 6 pictures (or **Try with 3
+   test pictures**, or **Speed test pictures** after a speed test).
+2. For each picture choose the camera move, length, weather and light,
+   and type a caption if you like. Pick the caption language at the top.
+3. Tap **Make film**. Android may ask to show notifications: allow it to
+   see the progress outside the app. Leave the app if you like; it keeps
+   going. Tap the notification to come back.
+4. Tap **Play**, **Share** or **Save** (Save puts it in Movies/StoryFilm).
+   **Copy results** copies the render time, file size, memory and heat.
+5. **Stop** keeps the shots already made: **Make film** carries on.
 
 ## See the test results without installing
 
 Each run also opens the app on an Android 15 emulator in the cloud. It
-presses **Run**, waits for the test film, and fails if the app crashes.
-Download the **emulator-output** artifact for the screenshots, the full
-Android log (`logcat.txt`) and any crash report.
+makes the test film, presses Home half way (the film must still finish),
+checks the progress notification, checks the MP4 opens (on the emulator
+and with ffprobe), and fails if the app crashes. Download the
+**emulator-output** artifact for:
 
+- `test-film.mp4`: the film itself, to watch
+- `test-film-frames.png`: one picture a second
+- `film-facts.json`, `ffprobe.json`: what the checks read
+- screenshots, the full Android log (`logcat.txt`) and any crash report
 
-The same Actions run has a second artifact, **test-outputs**. For each
-language it holds:
-
-- `storyboard.png`: one picture per shot of the test film
-- `shotscript.json`: the shot script the fake director wrote
-- `job-log.txt`: every step, in order
-
-`screens/` has pictures of the app screen, drawn on the build server.
+The same Actions run has a second artifact, **test-outputs**: the fake
+workflow's storyboards and shot scripts, the renderer's sample frames
+(`frames/`, every time of day and weather) and pictures of the app screen
+(`screens/`), drawn on the build server.
 
 ## How it is built
 
@@ -99,9 +105,9 @@ Everything builds in the cloud with GitHub Actions
 2. the Rust library for arm64 with the Android NDK r30 (16 KB pages)
 3. the two AI engine libraries (llama.cpp and stable-diffusion.cpp) for
    arm64, checked for missing symbols and network functions
-4. the APK with Gradle, then checks it has 16 KB alignment and no
-   permission except INTERNET, and that only the downloader uses the
-   network (`ci/check-network-rule.py`)
+4. the APK with Gradle, then checks it has 16 KB alignment, only the
+   permissions in D21 (INTERNET plus the background film ones), and that
+   only the downloader uses the network (`ci/check-network-rule.py`)
 5. a size table of the APK; the build fails if it grows more than 10%
    past `ci/apk-size.json` (`ci/apk-size.py`, see D18)
 
@@ -111,10 +117,11 @@ Everything builds in the cloud with GitHub Actions
 | `crates/application` | The film job, the job queue, prompts, and the port traits. |
 | `crates/adapter-fake` | A fake adapter for every port, and the workflow tests. |
 | `crates/adapter-fs` | Saves projects on the phone, one folder per project. |
+| `crates/adapter-film` | The film renderer: camera moves, fades, weather, light, captions. |
 | `crates/adapter-engines` | The real language and picture models, through the engine libraries. |
-| `crates/app` | The Slint screens, the speed test and the Android entry point. |
+| `crates/app` | The Slint screens, the film manager, the speed test and the Android entry point. |
 | `native/` | Small C APIs around llama.cpp and stable-diffusion.cpp (fetched at build time, pinned). |
-| `android/` | Kotlin shell: the bridge to Android (phone facts, heat, copy, downloads) and Gradle build. |
+| `android/` | Kotlin shell: the bridge to Android (phone facts, heat, copy, downloads, video encoder, captions, picker, player, share, save, background service) and Gradle build. |
 | `docs/` | Decisions and the licence register. |
 
 ## Credits

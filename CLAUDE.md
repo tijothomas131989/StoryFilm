@@ -114,10 +114,15 @@ test, then wait for their result before starting the next stage.
 
 ## Where we are
 
-Stage 1 (speed test) is built; waiting for the owner's phone results.
-Engines: `native/` (llama.cpp, stable-diffusion.cpp; D14). Models and
-download hosts: `crates/domain/src/models.rs`. Speed test:
-`crates/app/src/speedtest/`. Android bridge: `Bridge.kt`, `Downloader.kt`,
-`crates/app/src/platform.rs`. minSdk is 28 (D13).
+Stage 1 (speed test) is built; the owner's phone results are still to
+come. Stage 2 (film engine) is built: "Make a film" page
+(`crates/app/src/film_ui.rs`, `ui/film.slint`), film manager
+(`crates/app/src/film/job.rs`), renderer (`crates/adapter-film`), phone
+encoder and captions (`FilmEncoder.kt`, `Captions.kt`), background
+service (`RenderService.kt`; D19–D23). Engines: `native/` (llama.cpp,
+stable-diffusion.cpp; D14). Models and download hosts:
+`crates/domain/src/models.rs`. Speed test: `crates/app/src/speedtest/`.
+Android bridge: `Bridge.kt`, `crates/app/src/platform.rs`. minSdk is 28
+(D13).
 Realistic Vision 6 and its LCM-LoRA are approved for testing only: ask
 the owner again before using them in version 1 (D17).

@@ -200,3 +200,92 @@ before they go into version 1.
 - `ci/apk-size.py` lists what takes space and fails the build when the
   APK grows more than 10% past `ci/apk-size.json`. Raise that number only
   on purpose, and say why in the commit.
+
+## D19. Film renderer (stage 2)
+
+- Pure Rust on the CPU (`crates/adapter-film`), no new libraries. Each
+  frame is split across up to 4 threads (budget phones have at most 4
+  fast cores) and every buffer is reused: no allocation per frame. On
+  the build machine a 720p frame takes 7 to 9 ms; a phone is expected to
+  be 3 to 5 times slower, which is still about real time. The GPU is not
+  needed (CPU first, D-rule).
+- The shot script controls everything: camera move (slow push, pull,
+  pans, tilts, drift, still) with a gentle ease; time of day sets the
+  colour grade, a soft sun or moon glow and the vignette; weather adds
+  rain streaks, storm (heavier rain and lightning), drifting fog, cloudy
+  haze or wind-blown specks.
+- Any picture size works: the camera always shows a frame-shaped part of
+  the picture ("cover"), so portrait photos are cropped, never stretched.
+- Each shot starts with a 0.6 s cross-fade from the last frame of the shot
+  before (rain keeps falling through it); the first shot fades in from
+  black. The new shot starts exactly where the old one ended (tested).
+- Captions sit near the bottom over a soft dark shade, fade in after
+  0.2 s and are gone by the last frame.
+- Same request, same frames, whatever the number of threads (tested).
+
+## D20. Shot length from the script; video encoding
+
+- The shot script has an optional `"seconds"` per shot (1.5 to 12). In
+  stage 3 narration can only make a shot longer, never shorter, so the
+  voice always fits. Picture films use the script's length exactly.
+- Video: H.264, 1280×720, 30 fps, about 6 Mbit/s (a minute is about
+  45 MB), a key frame every second. The phone's own encoder (Android's
+  MediaCodec, hardware where the phone has it) is fed through a GL
+  surface, which works on every phone whatever colour layout the chip
+  wants. Rust lends each frame to Kotlin as a direct buffer (no copy).
+- One small MP4 per shot, saved in the project, so a stopped film only
+  redoes the shot it was on. Joining copies the encoded video into one MP4
+  without encoding again (MediaExtractor and MediaMuxer). If a shot's
+  encoder settings differ, they are put in front of its first picture.
+- Films are silent until narration in stage 3.
+- After a film is made, the phone opens it like a player does (reads its
+  facts and decodes a picture) and the result is in Copy results. The
+  emulator test also checks the file with ffprobe and ffmpeg.
+
+## D21. Rendering in the background; permissions
+
+Making a film continues when the person leaves the app or the screen
+turns off. Added permissions, all granted at install except the
+notification one:
+
+| Permission | Why |
+| --- | --- |
+| FOREGROUND_SERVICE | Tell Android the app is busy for the person. |
+| FOREGROUND_SERVICE_MEDIA_PROCESSING | The kind of busy, Android 15 and newer. |
+| FOREGROUND_SERVICE_DATA_SYNC | The same, Android 14 (no media kind there). |
+| POST_NOTIFICATIONS | Show the progress and "film ready". Asked once, on Android 13+, when you first press Make film. Saying no hides the notice; the film is still made. |
+| WAKE_LOCK | Keep the processor (never the screen) awake while rendering, at most 3 hours. |
+
+If Android still ends the app (very low memory), the shots already made
+are kept and Make film carries on. `ci/build-apk.sh` allows exactly
+these permissions plus INTERNET.
+
+## D22. Pictures, Play, Share and Save
+
+- Pictures come from Android's photo picker: no storage permission, and
+  the app sees only the pictures the person picks. Each is turned upright
+  and scaled to cover 1280×720 (never bigger), then saved inside the app.
+  Speed test pictures can be used too (copied, so Start over in the speed
+  test does not remove them).
+- Play opens the film in the app (Android's VideoView with its controls).
+- Share opens Android's share sheet. StoryFilm itself sends nothing: the
+  app the person picks gets read access to that one film, through our own
+  read-only provider. This is the person's choice, so it keeps the
+  network rule (D15).
+- Save copies the film to Movies/StoryFilm (Android 10+), with no
+  permission; on Android 9 the person picks the place.
+
+## D23. Captions
+
+- Drawn by Android's own text engine with the phone's fonts, because it
+  joins Malayalam and Hindi letters correctly (conjuncts, vowel signs,
+  chillu letters). White bold letters, a dark outline and a soft shadow;
+  up to 3 lines, centred, at most 86% of the frame wide; 33 px at 720p.
+- Every film checks that the phone's fonts have Malayalam and Hindi
+  letters and that conjuncts really join (ക്ഷ narrower than ക്‌ഷ, क्ष than
+  क्‌ष); the result is in Copy results. The emulator test fails if not.
+- Our own tested fonts (5 per language) come in stage 3.
+- The film page has no fake "Test film" any more; three drawn test
+  pictures (a village, a river, a house at night) make a film with no
+  gallery and no AI.
+
