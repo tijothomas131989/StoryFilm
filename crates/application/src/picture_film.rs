@@ -4,7 +4,7 @@
 //! saving and resuming as a full film.
 
 use storyfilm_domain::{
-    CameraMove, Framing, Language, Line, MAX_FILM_MS, Project, Shot, ShotCamera, ShotScript,
+    CameraMove, Focus, Framing, Language, Line, MAX_FILM_MS, Project, Shot, ShotCamera, ShotScript,
     Source, Step, TimeOfDay, VideoSettings, Weather, shotscript,
 };
 
@@ -41,6 +41,8 @@ pub struct PictureShot {
     pub ms: u32,
     /// Caption under the picture; empty for none.
     pub caption: String,
+    /// Faces to keep in view, if any were found.
+    pub focus: Option<Focus>,
 }
 
 /// The set name used in picture films (there is no story bible).
@@ -63,6 +65,7 @@ pub fn script(language: Language, shots: &[PictureShot]) -> ShotScript {
                 camera: ShotCamera {
                     movement: p.camera,
                     framing: Framing::Wide,
+                    focus: p.focus,
                 },
                 duration_ms: Some(p.ms),
                 line: Some(Line {

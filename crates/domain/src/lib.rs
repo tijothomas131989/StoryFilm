@@ -16,8 +16,8 @@ pub use language::Language;
 pub use project::{MAX_FILM_MS, Progress, Project, Source, Step, VideoSettings};
 pub use scene::{Scene, SceneList};
 pub use shotscript::{
-    CameraMove, CastInShot, Framing, Line, Mood, NARRATOR, Pose, ScriptContext, Shot, ShotCamera,
-    ShotScript, ShotScriptError, StagePosition, TimeOfDay, Weather,
+    CameraMove, CastInShot, Focus, Framing, Line, Mood, NARRATOR, Pose, ScriptContext, Shot,
+    ShotCamera, ShotScript, ShotScriptError, StagePosition, TimeOfDay, Weather,
 };
 
 /// True for ids like `village_road` or `ammu2`: lowercase ASCII letters,

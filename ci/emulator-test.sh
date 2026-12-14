@@ -95,8 +95,8 @@ grep -q "Making your film" "$OUT/notifications-while-rendering.txt" \
   || fail "no progress notification while rendering"
 grep -q "Your film is ready" "$OUT/notifications-after.txt" || fail "no 'film ready' notification"
 grep -E "film ready: " "$OUT/logcat.txt" | head -1
-grep -q "test pictures: 3 photos" "$OUT/logcat.txt" \
-  || fail "the test film did not use the photos shipped with the app"
+grep -q "test pictures: 3 photos, 1 with faces" "$OUT/logcat.txt" \
+  || fail "the test film did not use the photos shipped with the app, or found no face in the portrait"
 
 # The film, as the phone's own player read it.
 echo "Film facts:"; cat "$OUT/film-facts.json"; echo

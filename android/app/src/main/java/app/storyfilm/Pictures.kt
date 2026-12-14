@@ -7,7 +7,9 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.ImageDecoder
 import android.graphics.Paint
+import android.graphics.PointF
 import android.graphics.Rect
+import android.media.FaceDetector
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -136,6 +138,7 @@ object Pictures {
                 Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG),
             )
             writeSfim(out, file)
+            writeFaces(out, file)
             out.recycle()
         } finally {
             bitmap.recycle()
@@ -154,11 +157,12 @@ object Pictures {
         val out = JSONArray()
         for (name in names) {
             val file = File(dir, name.removeSuffix(".jpg") + ".img")
-            if (!file.isFile) {
+            if (!file.isFile || !facesFile(file).isFile) {
                 val bitmap = app.assets.open("testpics/$name").use { BitmapFactory.decodeStream(it) }
                     ?: throw IllegalStateException("could not read the test picture $name")
                 try {
                     writeSfim(bitmap, file)
+                    writeFaces(bitmap, file)
                 } finally {
                     bitmap.recycle()
                 }
@@ -166,6 +170,68 @@ object Pictures {
             out.put(file.path)
         }
         return out
+    }
+
+    private const val MAX_FACES = 8
+    private const val FACE_SIDE = 640
+
+    /** `picked-1-0.img` → `picked-1-0.faces.json` (read by Rust: film/job.rs). */
+    fun facesFile(picture: File): File = File(picture.path.removeSuffix(".img") + ".faces.json")
+
+    /**
+     * Finds faces with Android's own detector (android.media.FaceDetector:
+     * part of every phone, no download, faces looking roughly at the
+     * camera) and writes them next to the picture, 0 to 1 of its width and
+     * height, so the film keeps them in view (D30). Never fails the
+     * picture: if it finds nothing or goes wrong, the film aims as before.
+     * Returns the number of faces, or -1 on an error.
+     */
+    fun writeFaces(bitmap: Bitmap, picture: File): Int {
+        val faces = JSONArray()
+        var error: String? = null
+        try {
+            // Small and RGB 565 with an even width, as the detector needs.
+            val scale = minOf(1f, FACE_SIDE.toFloat() / maxOf(bitmap.width, bitmap.height))
+            val w = maxOf(2, (bitmap.width * scale).toInt()) and 1.inv()
+            val h = maxOf(2, (bitmap.height * scale).toInt())
+            val small = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
+            Canvas(small).drawBitmap(bitmap, null, Rect(0, 0, w, h), Paint(Paint.FILTER_BITMAP_FLAG))
+            val found = arrayOfNulls<FaceDetector.Face>(MAX_FACES)
+            val n = try {
+                FaceDetector(w, h, MAX_FACES).findFaces(small, found)
+            } finally {
+                small.recycle()
+            }
+            val mid = PointF()
+            for (i in 0 until n) {
+                val face = found[i] ?: continue
+                if (face.confidence() < FaceDetector.Face.CONFIDENCE_THRESHOLD) continue
+                face.getMidPoint(mid)
+                // From the eyes to the face: about one eye distance to each
+                // side and up to the forehead, nearly two down to the chin.
+                val e = face.eyesDistance()
+                faces.put(
+                    JSONArray()
+                        .put(((mid.x - 1.1f * e) / w).toDouble())
+                        .put(((mid.y - 1.1f * e) / h).toDouble())
+                        .put(((mid.x + 1.1f * e) / w).toDouble())
+                        .put(((mid.y + 1.8f * e) / h).toDouble())
+                        .put(face.confidence().toDouble()),
+                )
+            }
+        } catch (t: Throwable) {
+            error = t.message ?: t.javaClass.simpleName
+        }
+        try {
+            val json = JSONObject()
+                .put("faces", faces)
+                .put("detector", "android.media.FaceDetector")
+                .put("error", error ?: JSONObject.NULL)
+            facesFile(picture).writeText(json.toString())
+        } catch (_: Throwable) {
+            return -1
+        }
+        return if (error != null) -1 else faces.length()
     }
 
     /** "SFIM", width and height (little-endian), then RGB bytes. */

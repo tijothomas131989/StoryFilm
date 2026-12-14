@@ -183,6 +183,7 @@ impl FilmRenderer {
             (w, h),
             plan.shot.camera.movement,
             plan.shot.camera.framing,
+            plan.shot.camera.focus,
             t,
             plan.sway(s),
         );

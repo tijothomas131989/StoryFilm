@@ -62,6 +62,7 @@ fn shot(n: u32, movement: CameraMove, time: TimeOfDay, weather: Weather) -> Shot
         camera: ShotCamera {
             movement,
             framing: Framing::Wide,
+            focus: None,
         },
         duration_ms: Some(2_000),
         line: Some(Line {

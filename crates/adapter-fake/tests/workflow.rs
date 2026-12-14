@@ -641,6 +641,7 @@ fn picked_shots() -> Vec<picture_film::PictureShot> {
             time: TimeOfDay::Evening,
             ms: 2_000,
             caption: "അമ്മു മഴയത്ത് ഓടി.".into(),
+            focus: None,
         },
         picture_film::PictureShot {
             camera: CameraMove::PanLeft,
@@ -648,6 +649,7 @@ fn picked_shots() -> Vec<picture_film::PictureShot> {
             time: TimeOfDay::Dawn,
             ms: 1_500,
             caption: String::new(),
+            focus: None,
         },
         picture_film::PictureShot {
             camera: CameraMove::Drift,
@@ -655,6 +657,12 @@ fn picked_shots() -> Vec<picture_film::PictureShot> {
             time: TimeOfDay::Night,
             ms: 3_000,
             caption: "Home at last.".into(),
+            focus: Some(storyfilm_domain::Focus {
+                left: 300,
+                top: 100,
+                right: 600,
+                bottom: 450,
+            }),
         },
     ]
 }

@@ -123,6 +123,70 @@ pub struct ShotCamera {
     #[serde(rename = "move")]
     pub movement: CameraMove,
     pub framing: Framing,
+    /// The part of the picture that must stay in view the whole shot
+    /// (faces). None: aim at the middle (a little higher on tall pictures).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<Focus>,
+}
+
+/// A box in the picture, in thousandths of its width and height (0 to
+/// 1000), left < right and top < bottom.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Focus {
+    pub left: u16,
+    pub top: u16,
+    pub right: u16,
+    pub bottom: u16,
+}
+
+impl Focus {
+    /// The box to keep for these faces (each `[left, top, right, bottom]`,
+    /// 0 to 1 of the picture): all of them, with room for hair above and
+    /// a little of the neck below, as a cameraman would frame them. None
+    /// when there are no usable faces.
+    pub fn around_faces(faces: &[[f32; 4]]) -> Option<Self> {
+        let mut out: Option<[f32; 4]> = None;
+        for f in faces {
+            let [l, t, r, b] = *f;
+            if !(l.is_finite() && t.is_finite() && r.is_finite() && b.is_finite())
+                || r <= l
+                || b <= t
+            {
+                continue;
+            }
+            let (w, h) = (r - l, b - t);
+            let face = [l - 0.2 * w, t - 0.5 * h, r + 0.2 * w, b + 0.3 * h];
+            out = Some(match out {
+                None => face,
+                Some(o) => [
+                    o[0].min(face[0]),
+                    o[1].min(face[1]),
+                    o[2].max(face[2]),
+                    o[3].max(face[3]),
+                ],
+            });
+        }
+        let [l, t, r, b] = out?;
+        let k = |v: f32| (v.clamp(0.0, 1.0) * 1000.0).round() as u16;
+        let focus = Self {
+            left: k(l),
+            top: k(t),
+            right: k(r),
+            bottom: k(b),
+        };
+        (focus.right > focus.left && focus.bottom > focus.top).then_some(focus)
+    }
+
+    /// `[left, top, right, bottom]`, 0 to 1.
+    pub fn unit(&self) -> [f32; 4] {
+        [
+            f32::from(self.left) / 1000.0,
+            f32::from(self.top) / 1000.0,
+            f32::from(self.right) / 1000.0,
+            f32::from(self.bottom) / 1000.0,
+        ]
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -405,6 +469,31 @@ impl ShotScript {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn focus_keeps_every_face_with_room_for_hair() {
+        // One face in the top part of a tall photo.
+        let f = Focus::around_faces(&[[0.4, 0.2, 0.6, 0.35]]).unwrap();
+        assert_eq!(
+            (f.left, f.top, f.right, f.bottom),
+            (360, 125, 640, 395),
+            "hair above, neck below, a little at the sides"
+        );
+        // Two faces: one box around both. Edges stay inside the picture.
+        let f = Focus::around_faces(&[[0.0, 0.02, 0.1, 0.12], [0.8, 0.5, 0.95, 0.65]]).unwrap();
+        assert_eq!((f.left, f.top, f.right, f.bottom), (0, 0, 980, 695));
+        // Nothing usable: no focus.
+        assert_eq!(Focus::around_faces(&[]), None);
+        assert_eq!(
+            Focus::around_faces(&[[0.5, 0.5, 0.4, 0.6], [f32::NAN, 0.0, 1.0, 1.0]]),
+            None
+        );
+        // Old scripts without "focus" still read; it is not written when None.
+        let cam: ShotCamera =
+            serde_json::from_str(r#"{"move": "still", "framing": "wide"}"#).unwrap();
+        assert_eq!(cam.focus, None);
+        assert!(!serde_json::to_string(&cam).unwrap().contains("focus"));
+    }
     use crate::{Character, SetDef};
 
     fn bible() -> StoryBible {

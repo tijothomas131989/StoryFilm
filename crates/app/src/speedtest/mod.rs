@@ -917,6 +917,7 @@ pub fn fallback_script() -> (StoryBible, ShotScript) {
         camera: ShotCamera {
             movement: CameraMove::SlowPush,
             framing,
+            focus: None,
         },
         duration_ms: None,
         line: Some(Line {

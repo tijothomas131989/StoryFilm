@@ -336,7 +336,8 @@ lean them gently:
 ## D26. Test pictures are photos (2026-12-14)
 
 The three test-film pictures are photos painted with Realistic Vision
-on the build machine (village road, backwaters, house at dusk), shipped
+on the build machine (village road, backwaters, an old man on a veranda:
+a tall portrait with a face, see D30), shipped
 as small JPEGs in the test APK (`android/app/src/debug/assets/testpics/`,
 about 0.2 MB; never in a release build, see D29) and decoded by
 Android. The build machine's tests keep the drawn pictures. The emulator test checks the photos are used. Like
@@ -416,3 +417,30 @@ camera moves (2.5D parallax). Not built yet; estimate:
   checks both: the test APK has the photos, the merged release assets
   do not.
 - GPU and depth movement wait for the owner's phone results (D27, D28).
+
+## D30. Faces stay in view (2026-12-14)
+
+Phone photos are tall; the film is wide. The film used the middle 16:9
+strip of every picture, which keeps only about 40% of a tall photo's
+height, so heads near the top were cut off.
+
+- When a picture comes in from the gallery (or a test photo is read),
+  Android's own face detector (`android.media.FaceDetector`: part of
+  every phone, no download, no new library, nothing leaves the phone)
+  looks for faces looking roughly at the camera. They are saved next to
+  the picture as `<name>.faces.json`, 0 to 1 of its width and height.
+- The film makes one box around all faces, with room for hair above and
+  a little neck below (`Focus::around_faces`), and the camera aims at it.
+- The faces stay in view from the first frame to the last, for every
+  move and framing: the camera zooms out as far as needed (never past
+  the whole picture); near an edge the move gets shorter rather than
+  cutting a face; a move never stops part way. A group too tall to fit
+  keeps the heads, not the chins.
+- No faces found: as before, but tall pictures are aimed a little above
+  the middle (42% down), where heads usually are.
+- Limits: the detector misses faces seen from the side or very small
+  ones; those pictures get the tall-picture aim. A better detector would
+  need a model download: not worth it unless the field test shows
+  misses.
+- The test film's third photo is now a tall portrait with a face; the
+  emulator test checks one face is found ("3 photos, 1 with faces").

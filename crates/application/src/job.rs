@@ -780,6 +780,7 @@ mod tests {
             camera: ShotCamera {
                 movement: CameraMove::Still,
                 framing: Framing::Wide,
+                focus: None,
             },
             duration_ms: seconds,
             line: line.then(|| Line {

@@ -29,7 +29,7 @@ use storyfilm_application::picture_film::{self, PictureShot};
 use storyfilm_application::{
     JobEvent, JobOutcome, PortError, ProjectStore, RenderRequest, Renderer, StopSignal, run_job,
 };
-use storyfilm_domain::{CameraMove, Language, Step, TimeOfDay, VideoSettings, Weather};
+use storyfilm_domain::{CameraMove, Focus, Language, Step, TimeOfDay, VideoSettings, Weather};
 
 use crate::platform::{Heat, Platform};
 
@@ -545,8 +545,22 @@ fn make(
                 time: s.time,
                 ms: s.ms,
                 caption: s.caption.clone(),
+                focus: faces_focus(&s.picture),
             })
             .collect();
+        for (i, s) in shots.iter().enumerate() {
+            match s.focus {
+                Some(f) => log::info!(
+                    "picture {}: keeping faces in view ({}‰ to {}‰ across, {}‰ to {}‰ down)",
+                    i + 1,
+                    f.left,
+                    f.right,
+                    f.top,
+                    f.bottom
+                ),
+                None => log::info!("picture {}: no faces found", i + 1),
+            }
+        }
         let script = picture_film::script(draft.language, &shots);
         picture_film::prepare(
             &mut store,
@@ -670,6 +684,31 @@ fn finish(
     Ok(result)
 }
 
+/// Where the faces are in `picture`: Android writes them next to it when
+/// the picture comes in (`<name>.faces.json`, `{"faces": [[left, top,
+/// right, bottom], …]}`, 0 to 1). None when there is no such file or no
+/// face in it.
+pub fn faces_focus(picture: &Path) -> Option<Focus> {
+    let bytes = std::fs::read(faces_path(picture)).ok()?;
+    let v: Value = serde_json::from_slice(&bytes).ok()?;
+    let faces: Vec<[f32; 4]> = v
+        .get("faces")?
+        .as_array()?
+        .iter()
+        .filter_map(|f| {
+            let a = f.as_array()?;
+            let n = |i: usize| a.get(i).and_then(Value::as_f64).map(|x| x as f32);
+            Some([n(0)?, n(1)?, n(2)?, n(3)?])
+        })
+        .collect();
+    Focus::around_faces(&faces)
+}
+
+/// `picked-1-0.img` → `picked-1-0.faces.json`.
+pub fn faces_path(picture: &Path) -> PathBuf {
+    picture.with_extension("faces.json")
+}
+
 /// The test film (emulator test, and the "test pictures" button): three
 /// pictures, a different camera, weather and light for each, and captions
 /// in Malayalam, Hindi and English. In the test build on the phone the
@@ -691,7 +730,14 @@ pub fn test_draft(paths: &Paths, platform: &dyn Platform) -> Result<Draft, Strin
             })
         })
         .unwrap_or_default();
-    log::info!("test pictures: {} photos", photos.len());
+    let with_faces = photos
+        .iter()
+        .filter(|p| faces_focus(p).is_some())
+        .count();
+    log::info!(
+        "test pictures: {} photos, {with_faces} with faces",
+        photos.len()
+    );
     let looks = [
         (
             CameraMove::SlowPush,
@@ -766,6 +812,28 @@ mod tests {
             std::env::temp_dir().join(format!("storyfilm-film-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn faces_written_by_android_become_the_focus() {
+        let root = temp_root("faces");
+        std::fs::create_dir_all(&root).unwrap();
+        let picture = root.join("picked-1-0.img");
+        assert_eq!(faces_path(&picture), root.join("picked-1-0.faces.json"));
+        // No file, an empty list, or junk: no focus.
+        assert_eq!(faces_focus(&picture), None);
+        std::fs::write(faces_path(&picture), r#"{"faces": []}"#).unwrap();
+        assert_eq!(faces_focus(&picture), None);
+        std::fs::write(faces_path(&picture), "not json").unwrap();
+        assert_eq!(faces_focus(&picture), None);
+        std::fs::write(
+            faces_path(&picture),
+            r#"{"faces": [[0.4, 0.2, 0.6, 0.35, 0.9]], "detector": "android"}"#,
+        )
+        .unwrap();
+        let f = faces_focus(&picture).unwrap();
+        assert_eq!((f.left, f.top, f.right, f.bottom), (360, 125, 640, 395));
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     fn short(mut draft: Draft) -> Draft {
