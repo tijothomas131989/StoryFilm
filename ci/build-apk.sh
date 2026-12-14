@@ -72,3 +72,5 @@ fi
 mkdir -p "$(dirname "$OUT")"
 cp "$APK" "$OUT"
 ls -la "$OUT"
+# What takes space, and fail if the APK grew more than 10% (ci/apk-size.json).
+python3 ci/apk-size.py "$OUT" "$ABI"

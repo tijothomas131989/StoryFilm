@@ -156,3 +156,26 @@ Realistic Vision 6 (CreativeML OpenRAIL-M) and LCM-LoRA (OpenRAIL++-M)
 allow commercial use but carry use rules that pass on to users. The owner
 approved them for the speed test only (2026-12-14). Ask the owner again
 before they go into version 1.
+
+## D18. A smaller APK
+
+- stable-diffusion.cpp builds eight tokenizer word lists into its library.
+  We keep two: CLIP (Stable Diffusion 1.5, Realistic Vision) and Qwen
+  (FLUX.2 klein). UMT5, T5, Gemma and Mistral are left out
+  (`native/image/vocab_slim.cpp`). A model that needs one fails to load
+  with a clear message. CI checks the two kept lists on every build
+  (`native/image/vocab_test.cpp`). Adding a picture model that needs a
+  left-out list means putting it back and accepting the size.
+- On Android, Slint draws with Skia only. The software and femtovg
+  renderers are built for the build server (screenshots) only.
+- The app library (Rust) is optimised for size: opt-level "s", fat LTO,
+  one codegen unit, no symbols. The AI engines keep -O3; their linker
+  only drops unused code, folds identical functions and merges strings,
+  which does not change the code that runs.
+- Native libraries stay uncompressed in the APK. Android maps them
+  straight from the APK, so the phone stores them once. Compressed, the
+  download is smaller but the phone keeps both the APK and an unpacked
+  copy.
+- `ci/apk-size.py` lists what takes space and fails the build when the
+  APK grows more than 10% past `ci/apk-size.json`. Raise that number only
+  on purpose, and say why in the commit.

@@ -21,6 +21,12 @@ set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
 set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
 set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
+if(ANDROID)
+    # One section per function and per data item, so the linker can drop
+    # what nothing uses (--gc-sections below). Does not change the code.
+    string(APPEND CMAKE_C_FLAGS " -ffunction-sections -fdata-sections")
+    string(APPEND CMAKE_CXX_FLAGS " -ffunction-sections -fdata-sections")
+endif()
 add_subdirectory("${SF_THIRD_PARTY}/llama.cpp" llama EXCLUDE_FROM_ALL)
 
 add_library(sf_llm SHARED sf_llm.cpp)
@@ -31,5 +37,8 @@ target_link_options(sf_llm PRIVATE
     "-Wl,--no-undefined")
 if(ANDROID)
     target_link_libraries(sf_llm PRIVATE log)
-    target_link_options(sf_llm PRIVATE "-Wl,-z,max-page-size=16384" "-static-libstdc++")
+    # Size without speed loss: drop code nothing calls (--gc-sections), fold identical functions
+    # (--icf=safe) and merge equal strings (-O2). Compiler settings stay -O3.
+    target_link_options(sf_llm PRIVATE "-Wl,-z,max-page-size=16384" "-static-libstdc++"
+        "-Wl,--gc-sections" "-Wl,--icf=safe" "-Wl,-O2")
 endif()

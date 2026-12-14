@@ -35,8 +35,11 @@ unsafe_code = "deny"
 all = { level = "warn", priority = -1 }
 
 [profile.release]
-# Small and quick native library for the APK.
-opt-level = 3
-lto = "thin"
-codegen-units = 4
-strip = "debuginfo"
+# libstoryfilm.so is the app and its UI. The AI engines are separate C++
+# libraries (ci/build-native.sh) with their own speed settings, so here we
+# optimise for size: "s" code, one link-time pass over everything, and no
+# symbol names. Panics still unwind: engine callbacks catch them.
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
