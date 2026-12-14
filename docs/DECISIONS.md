@@ -436,14 +436,24 @@ height, so heads near the top were cut off.
   the whole picture); near an edge the move gets shorter rather than
   cutting a face; a move never stops part way. A group too tall to fit
   keeps the heads, not the chins.
-- No faces found: as before, but tall pictures are aimed a little above
-  the middle (42% down), where heads usually are.
-- Limits: the detector misses faces seen from the side or very small
-  ones; those pictures get the tall-picture aim. A better detector would
-  need a model download: not worth it unless the field test shows
-  misses.
-- The test film's third photo is now a tall portrait with a face; the
-  emulator test checks one face is found ("3 photos, 1 with faces").
+- **A tall picture with no faces found is shown whole** (narrower than
+  1.2 times its height): the photo fills the height in the middle, and
+  the sides show a blurred, darker copy of it (as phone video apps show
+  tall photos). The camera keeps the photo's full width and its top 85%
+  in view, so a slow push or tilt still moves but never cuts heads
+  (`adapter-film/src/framing.rs`). Wide pictures without faces are
+  framed as before.
+- The detector misses faces seen from the side or very small ones, and
+  on the CI emulator it found no faces at all (even in a clear
+  portrait); real phones are still to be checked. Either way no heads
+  are cut: a tall photo without found faces is shown whole.
+- A face finder in our own code (rustface, BSD-2-Clause, 1.2 MB model)
+  was considered so it could be tested on the build machine; running
+  its downloaded code there was not allowed in this session, so it was
+  not added.
+- The test film's third photo is a tall portrait. The emulator test
+  checks the face finder ran and the portrait was not cut to a strip
+  (framed around faces, or shown whole).
 
 ## D31. Stage 3 paused; cloud studio planned, not built (2026-12-14)
 

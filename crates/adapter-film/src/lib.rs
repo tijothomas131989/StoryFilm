@@ -13,6 +13,7 @@
 //! its buffers: no allocation per frame. Same request, same frames.
 
 pub mod camera;
+pub mod framing;
 pub mod grain;
 pub mod look;
 pub mod overlay;

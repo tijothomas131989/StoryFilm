@@ -21,7 +21,7 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use storyfilm_adapter_fake::{FakeOptions, FakeWorld, fake_ports};
-use storyfilm_adapter_film::FilmRenderer;
+use storyfilm_adapter_film::{FilmRenderer, framing};
 use storyfilm_adapter_fs::FileStore;
 use storyfilm_application::job::FilmSummary;
 use storyfilm_application::media::{Frame, Image};
@@ -528,39 +528,29 @@ fn make(
             .is_some_and(|p| !p.is_finished());
     if !resumable {
         let mut pictures = Vec::with_capacity(draft.shots.len());
+        let mut focus = Vec::with_capacity(draft.shots.len());
         for (i, s) in draft.shots.iter().enumerate() {
             let bytes = std::fs::read(&s.picture)
                 .map_err(|e| format!("Picture {} could not be read: {e}", i + 1))?;
-            pictures.push(
-                Image::from_bytes(&bytes)
-                    .map_err(|e| format!("Picture {} could not be read: {e}", i + 1))?,
-            );
+            let img = Image::from_bytes(&bytes)
+                .map_err(|e| format!("Picture {} could not be read: {e}", i + 1))?;
+            let (img, f) = frame(i, img, faces_focus(&s.picture));
+            pictures.push(img);
+            focus.push(f);
         }
         let shots: Vec<PictureShot> = draft
             .shots
             .iter()
-            .map(|s| PictureShot {
+            .zip(focus)
+            .map(|(s, focus)| PictureShot {
                 camera: s.camera,
                 weather: s.weather,
                 time: s.time,
                 ms: s.ms,
                 caption: s.caption.clone(),
-                focus: faces_focus(&s.picture),
+                focus,
             })
             .collect();
-        for (i, s) in shots.iter().enumerate() {
-            match s.focus {
-                Some(f) => log::info!(
-                    "picture {}: keeping faces in view ({}‰ to {}‰ across, {}‰ to {}‰ down)",
-                    i + 1,
-                    f.left,
-                    f.right,
-                    f.top,
-                    f.bottom
-                ),
-                None => log::info!("picture {}: no faces found", i + 1),
-            }
-        }
         let script = picture_film::script(draft.language, &shots);
         picture_film::prepare(
             &mut store,
@@ -682,6 +672,38 @@ fn finish(
     // The scratch folder is only needed while encoding.
     let _ = std::fs::remove_dir_all(paths.work());
     Ok(result)
+}
+
+/// How picture `i` is framed: around its faces if any were found; a tall
+/// picture without faces is shown whole with soft sides (D30); anything
+/// else as it is.
+fn frame(i: usize, img: Image, faces: Option<Focus>) -> (Image, Option<Focus>) {
+    let n = i + 1;
+    match faces {
+        Some(f) => {
+            log::info!(
+                "picture {n}: keeping faces in view ({}‰ to {}‰ across, {}‰ to {}‰ down)",
+                f.left,
+                f.right,
+                f.top,
+                f.bottom
+            );
+            (img, Some(f))
+        }
+        None if framing::is_tall(&img) => {
+            log::info!(
+                "picture {n}: tall ({}×{}), no faces found: shown whole with soft sides",
+                img.width,
+                img.height
+            );
+            let (img, f) = framing::show_whole(&img);
+            (img, Some(f))
+        }
+        None => {
+            log::info!("picture {n}: no faces found");
+            (img, None)
+        }
+    }
 }
 
 /// Where the faces are in `picture`: Android writes them next to it when
@@ -825,6 +847,36 @@ mod tests {
             std::env::temp_dir().join(format!("storyfilm-film-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn tall_pictures_keep_their_faces() {
+        let tall = Image {
+            width: 720,
+            height: 1280,
+            rgb: vec![90; 720 * 1280 * 3],
+        };
+        let face = Focus {
+            left: 400,
+            top: 100,
+            right: 600,
+            bottom: 300,
+        };
+        // Faces found: the picture as it is, aimed at them.
+        let (img, f) = frame(0, tall.clone(), Some(face));
+        assert_eq!((img.width, img.height, f), (720, 1280, Some(face)));
+        // No faces: shown whole in a wide picture, its top kept in view.
+        let (img, f) = frame(0, tall, None);
+        assert_eq!((img.width, img.height), (1600, 900));
+        assert_eq!(f.map(|f| f.top), Some(0));
+        // A wide picture without faces: as it is.
+        let wide = Image {
+            width: 1280,
+            height: 720,
+            rgb: vec![90; 1280 * 720 * 3],
+        };
+        let (img, f) = frame(0, wide, None);
+        assert_eq!((img.width, img.height, f), (1280, 720, None));
     }
 
     #[test]

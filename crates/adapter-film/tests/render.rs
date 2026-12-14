@@ -534,3 +534,50 @@ fn save_sample_frames() {
         }
     }
 }
+
+/// With STORYFILM_TEST_OUTPUT and a tall STORYFILM_TALL_PICTURE (SFIM):
+/// the first, middle and last frames of a slow push and a tilt over the
+/// picture shown whole (framing::show_whole), to look at.
+#[test]
+fn save_tall_picture_frames() {
+    let (Some(dir), Some(path)) = (
+        std::env::var_os("STORYFILM_TEST_OUTPUT"),
+        std::env::var_os("STORYFILM_TALL_PICTURE"),
+    ) else {
+        return;
+    };
+    let dir = std::path::PathBuf::from(dir).join("frames");
+    std::fs::create_dir_all(&dir).unwrap();
+    let photo = Image::from_bytes(&std::fs::read(path).unwrap()).unwrap();
+    assert!(storyfilm_adapter_film::framing::is_tall(&photo));
+    let (image, focus) = storyfilm_adapter_film::framing::show_whole(&photo);
+    let depth = flat();
+    let mut r = FilmRenderer::new();
+    for movement in [CameraMove::SlowPush, CameraMove::TiltDown] {
+        let mut s = shot(1, movement, TimeOfDay::Evening, Weather::Clear);
+        s.camera.focus = Some(focus);
+        let req = RenderRequest {
+            shot: &s,
+            image: &image,
+            depth: &depth,
+            duration_ms: 2_000,
+            video: VideoSettings::HD_720,
+            seed: 9,
+            caption: None,
+            previous: None,
+        };
+        r.render_shot(&req, &mut |f| {
+            if [15, 30, 59].contains(&f.index) {
+                let img = Image {
+                    width: f.width,
+                    height: f.height,
+                    rgb: f.rgb.clone(),
+                };
+                let name = format!("tall-{}-{}.png", movement.word(), f.index);
+                std::fs::write(dir.join(name), png::encode(&img)).unwrap();
+            }
+            Ok(())
+        })
+        .unwrap();
+    }
+}
