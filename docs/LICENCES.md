@@ -18,7 +18,7 @@ Checked on 13 Dec 2026 against crates.io and each project's own licence files.
 | jni, ndk | 0.22.4, 0.9.0 | MIT OR Apache-2.0 | Via Slint. |
 | log, android_logger | 0.4.35, 0.15.1 | MIT OR Apache-2.0 | Logs to Android's logcat. |
 | Kotlin standard library | 2.0.21 | Apache-2.0 | Kotlin shim. |
-| LLVM libc++ (`libc++_shared.so`, only if Skia needs it) | NDK r28 | Apache-2.0 WITH LLVM-exception | Copied from the NDK by CI. |
+| LLVM libc++ (static, `c++_static`) | NDK r29 | Apache-2.0 WITH LLVM-exception | Linked into `libstoryfilm.so` by Skia's build. |
 
 All other crates in the Android build were checked with `cargo tree -f '{l}'`:
 they are MIT, Apache-2.0, BSD, ISC, Zlib, Unlicense or Unicode-3.0. None is
@@ -29,7 +29,7 @@ GPL-only or non-commercial.
 | Name | Version | Licence |
 | --- | --- | --- |
 | cargo-ndk | 4.1.2 | Apache-2.0 OR MIT |
-| Android NDK | r28 (28.2.13676358) | Apache-2.0 and others (Android SDK terms) |
+| Android NDK | r29 (29.0.14206865) | Apache-2.0 and others (Android SDK terms) |
 | Android Gradle Plugin | 8.13.0 | Apache-2.0 |
 | Gradle | 8.13 | Apache-2.0 |
 | slint-build | 1.19.1 | Slint Royalty-free 2.0 |
