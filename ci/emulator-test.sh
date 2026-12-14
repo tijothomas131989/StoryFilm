@@ -32,8 +32,14 @@ for i in $(seq 1 40); do
   sleep 1
   if adb logcat -d | grep -q "film: Started(RenderClips)"; then break; fi
 done
+# The service posts its notification just after rendering starts: give
+# it up to 6 s to appear.
+for i in $(seq 1 12); do
+  adb shell dumpsys notification --noredact > "$OUT/notifications-while-rendering.txt" 2>&1 || true
+  grep -q "Making your film" "$OUT/notifications-while-rendering.txt" && break
+  sleep 0.5
+done
 adb exec-out screencap -p > "$OUT/screen-rendering.png" || true
-adb shell dumpsys notification --noredact > "$OUT/notifications-while-rendering.txt" 2>&1 || true
 adb shell input keyevent KEYCODE_HOME
 echo "Pressed Home while the film renders."
 sleep 2
