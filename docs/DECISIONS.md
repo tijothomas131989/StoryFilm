@@ -176,6 +176,17 @@ before they go into version 1.
   straight from the APK, so the phone stores them once. Compressed, the
   download is smaller but the phone keeps both the APK and an unpacked
   copy.
+- Kotlin code is shrunk by R8 in debug builds too; every app.storyfilm
+  class is kept whole (JNI calls them by name) and names stay readable.
+- Result, phone APK (arm64), 2026-12-14:
+
+  | Part | Before | After |
+  |---|---:|---:|
+  | libsf_image.so (pictures) | 41.6 MB | 14.6 MB |
+  | libstoryfilm.so (app, UI) | 22.2 MB | 15.0 MB |
+  | libsf_llm.so (director) | 4.8 MB | 4.8 MB |
+  | Kotlin code | 2.4 MB | 0.1 MB |
+  | APK | 65.7 MB | 35.2 MB |
 - `ci/apk-size.py` lists what takes space and fails the build when the
   APK grows more than 10% past `ci/apk-size.json`. Raise that number only
   on purpose, and say why in the commit.

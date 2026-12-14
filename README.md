@@ -102,6 +102,8 @@ Everything builds in the cloud with GitHub Actions
 4. the APK with Gradle, then checks it has 16 KB alignment and no
    permission except INTERNET, and that only the downloader uses the
    network (`ci/check-network-rule.py`)
+5. a size table of the APK; the build fails if it grows more than 10%
+   past `ci/apk-size.json` (`ci/apk-size.py`, see D18)
 
 | Folder | What is in it |
 | --- | --- |
