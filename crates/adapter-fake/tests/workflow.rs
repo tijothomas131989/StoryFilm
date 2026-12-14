@@ -733,7 +733,10 @@ fn picture_film_stopped_while_rendering_resumes_to_the_same_film() {
         &stop,
         |_| {},
     );
-    assert!(matches!(result, Ok(JobOutcome::Stopped { .. })), "{result:?}");
+    assert!(
+        matches!(result, Ok(JobOutcome::Stopped { .. })),
+        "{result:?}"
+    );
     // Shot 1 is saved; shot 2 is not.
     assert!(store.get("pics", &keys::clip(1)).unwrap().is_some());
     assert!(store.get("pics", &keys::clip(2)).unwrap().is_none());

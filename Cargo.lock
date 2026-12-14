@@ -3865,6 +3865,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "storyfilm-adapter-film"
+version = "0.1.0"
+dependencies = [
+ "storyfilm-adapter-fake",
+ "storyfilm-application",
+ "storyfilm-domain",
+]
+
+[[package]]
 name = "storyfilm-adapter-fs"
 version = "0.1.0"
 dependencies = [

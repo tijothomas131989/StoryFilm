@@ -6,6 +6,7 @@ members = [
     "crates/adapter-fake",
     "crates/adapter-fs",
     "crates/adapter-engines",
+    "crates/adapter-film",
     "crates/app",
 ]
 
@@ -27,6 +28,7 @@ storyfilm-application = { path = "crates/application" }
 storyfilm-adapter-fake = { path = "crates/adapter-fake" }
 storyfilm-adapter-fs = { path = "crates/adapter-fs" }
 storyfilm-adapter-engines = { path = "crates/adapter-engines" }
+storyfilm-adapter-film = { path = "crates/adapter-film" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
