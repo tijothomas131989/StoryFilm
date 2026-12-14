@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use storyfilm_adapter_engines::director::{DirectorProgress, LlmLanguageModel};
 use storyfilm_adapter_engines::image::ImageStage;
-use storyfilm_adapter_engines::painter::{PictureFiles, SdImageModel};
+use storyfilm_adapter_engines::painter::SdImageModel;
 use storyfilm_adapter_engines::{image as image_engine, llm as llm_engine};
 use storyfilm_adapter_fake::{FakeOptions, FakeWorld, fake_ports, samples};
 use storyfilm_adapter_fs::FileStore;
@@ -31,6 +31,7 @@ use storyfilm_domain::{
     Character, Language, Project, SetDef, Shot, ShotScript, Source, Step, StoryBible,
 };
 
+use crate::models::store::{EngineFile, Store};
 use crate::platform::{ExitInfo, ExitKind, Heat, Platform};
 use measure::{CpuInfo, MemoryWatch};
 use plan::{Plan, gb};
@@ -117,6 +118,7 @@ pub fn start_over(paths: &Paths) -> std::io::Result<()> {
 /// Models tested earlier are kept; untested ones run now.
 pub fn run(
     paths: &Paths,
+    store: &Store,
     platform: &dyn Platform,
     selected: &[&'static str],
     stop: &StopSignal,
@@ -164,7 +166,11 @@ pub fn run(
 
     // 1. Downloads (only what the untested models need).
     let ids: Vec<&'static str> = todo.iter().map(|c| c.id).collect();
-    let plan = Plan::new(&paths.models, &ids, device.storage_free_bytes);
+    // Only one AI model in memory at a time.
+    if let Some(old) = crate::models::resident::unload() {
+        sink(Update::Status(format!("Freed {old} from memory")));
+    }
+    let plan = Plan::new(store, &store.scan(), &ids, device.storage_free_bytes);
     if !plan.fits() {
         return Err(plan.summary());
     }
@@ -174,6 +180,7 @@ pub fn run(
         }
         match download(platform, f, stop, sink)? {
             Some(d) => {
+                store.downloaded(f.file)?;
                 r.downloads.push(d);
                 save(&r)?;
             }
@@ -204,17 +211,24 @@ pub fn run(
         save(&r)?;
         let done = match c.kind {
             CandidateKind::Director { file, format } => {
-                let path = paths.models.join(
-                    models::file(file)
-                        .map(|f| f.local_name())
-                        .unwrap_or_default(),
-                );
-                run_director(
-                    paths, platform, c, &path, format, r.threads, stop, sink, &live,
-                )
-                .map(|d| {
-                    r.directors.push(d);
-                })
+                match open_checked(store, file, stop, sink) {
+                    Ok(Some(f)) => run_director(
+                        paths, platform, c, &f.path, format, r.threads, stop, sink, &live,
+                    )
+                    .map(|d| {
+                        r.directors.push(d);
+                    }),
+                    Ok(None) => None,
+                    Err(e) => {
+                        r.directors.push(DirectorResult {
+                            id: c.id.into(),
+                            name: c.name.into(),
+                            error: Some(e),
+                            ..DirectorResult::default()
+                        });
+                        Some(())
+                    }
+                }
             }
             CandidateKind::Picture(setup) => {
                 let inputs = picture_requests(paths, &r, setup.width, setup.height);
@@ -227,6 +241,7 @@ pub fn run(
                 };
                 run_pictures(
                     paths,
+                    store,
                     platform,
                     c,
                     setup,
@@ -529,7 +544,7 @@ pub(crate) fn download(
             "Download of {name} failed: {e} Press Run to try again; what is downloaded is kept."
         )
     };
-    let mut status = platform.download_start(f.file, &f.path).map_err(fail)?;
+    let mut status = platform.download_start(f.file, &f.dest).map_err(fail)?;
     let (mut last_bytes, mut last_time) = (status.done, Instant::now());
     let mut speed = 0.0f64;
     while !status.is_finished() {
@@ -967,20 +982,35 @@ pub fn fallback_script() -> (StoryBible, ShotScript) {
     (bible, script)
 }
 
-pub(crate) fn picture_files(paths: &Paths, setup: &PictureSetup) -> Option<PictureFiles> {
-    let path = |id: &str| models::file(id).map(|f| paths.models.join(f.local_name()));
-    Some(PictureFiles {
-        diffusion: path(setup.diffusion)?,
-        llm: setup.llm.and_then(path),
-        vae: setup.vae.and_then(path),
-        lora: setup.lora.and_then(path),
-    })
+/// A checksum progress reporter for the speed test's screen.
+fn check_progress<'a>(
+    stop: &'a StopSignal,
+    sink: &'a Sink,
+) -> impl FnMut(&str, u64, u64) -> bool + 'a {
+    move |name, done, total| {
+        sink(Update::Progress(
+            done as f32 / total.max(1) as f32,
+            format!("checking {name}: {} of {}", gb(done), gb(total)),
+        ));
+        !stop.is_requested()
+    }
+}
+
+/// Checks (once) and opens a director's model file.
+fn open_checked(
+    store: &Store,
+    file: &'static str,
+    stop: &StopSignal,
+    sink: &Sink,
+) -> Result<Option<EngineFile>, String> {
+    crate::models::open_file(store, file, &mut check_progress(stop, sink))
 }
 
 /// Paints the test shots with one picture model. `None` when stopped.
 #[allow(clippy::too_many_arguments)]
 fn run_pictures(
     paths: &Paths,
+    store: &Store,
     platform: &dyn Platform,
     c: &Candidate,
     setup: PictureSetup,
@@ -1001,10 +1031,16 @@ fn run_pictures(
         heat_before: platform.heat(),
         ..PictureResult::default()
     };
-    let Some(files) = picture_files(paths, &setup) else {
-        result.error = Some("a model file is missing from the list".into());
-        return Some(result);
-    };
+    // Kept open while the model works: picked files are read through it.
+    let (files, _open) =
+        match crate::models::open_picture_files(store, &setup, &mut check_progress(stop, sink)) {
+            Ok(Some(f)) => f,
+            Ok(None) => return None,
+            Err(e) => {
+                result.error = Some(e);
+                return Some(result);
+            }
+        };
     sink(Update::Status(format!("Painting with {name}")));
     let watch = MemoryWatch::start();
     let current = Arc::new(std::sync::atomic::AtomicUsize::new(1));
@@ -1115,6 +1151,13 @@ mod tests {
     use crate::platform::HostPlatform;
     use storyfilm_adapter_engines::painter::picture_prompt;
 
+    fn test_store(paths: &Paths) -> Store {
+        Store::new(
+            paths.models.parent().unwrap(),
+            Arc::new(crate::models::docs::DirDocs),
+        )
+    }
+
     fn temp(name: &str) -> Paths {
         let root = std::env::temp_dir().join(format!("sf-speed-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
@@ -1137,7 +1180,8 @@ mod tests {
         let paths = temp("dl");
         let stop = StopSignal::new();
         let sink: Sink = Arc::new(|_| {});
-        let e = run(&paths, &HostPlatform, &["gemma4_e2b"], &stop, &sink).unwrap_err();
+        let store = test_store(&paths);
+        let e = run(&paths, &store, &HostPlatform, &["gemma4_e2b"], &stop, &sink).unwrap_err();
         assert!(e.contains("Downloads work on the phone only."), "{e}");
         // The device part is saved already.
         let r = Results::load(&paths.results()).unwrap();
@@ -1239,6 +1283,7 @@ mod tests {
         let inputs = picture_requests(&paths, &Results::default(), setup.width, setup.height);
         let p = run_pictures(
             &paths,
+            &test_store(&paths),
             &HostPlatform,
             c,
             setup,
@@ -1308,7 +1353,7 @@ mod tests {
         fn download_start(
             &self,
             file: &storyfilm_domain::models::ModelFile,
-            dest: &Path,
+            dest: &crate::platform::DownloadDest,
         ) -> Result<crate::platform::DownloadStatus, String> {
             HostPlatform.download_start(file, dest)
         }

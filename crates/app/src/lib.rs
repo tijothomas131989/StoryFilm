@@ -6,6 +6,7 @@ mod busy;
 pub mod crash;
 pub mod film;
 mod film_ui;
+pub mod models;
 pub mod platform;
 mod speed_ui;
 pub mod speedtest;

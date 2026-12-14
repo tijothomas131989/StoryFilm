@@ -151,8 +151,38 @@ impl SdImageModel {
         self
     }
 
+    /// The stop button of the job using the model now.
+    pub fn set_stop(&mut self, stop: StopSignal) {
+        self.stop = stop;
+    }
+
+    /// Replaces the progress reporter (a model kept in memory is reused
+    /// by the next job, which reports to its own screen).
+    pub fn set_progress(&mut self, progress: Option<StepProgress>) {
+        self.progress = progress;
+    }
+
     pub fn log(&self) -> Arc<Mutex<PaintLog>> {
         self.log.clone()
+    }
+
+    /// How picked model files were opened, once loaded.
+    pub fn fd_counts(&self) -> Option<crate::FdCounts> {
+        self.engine.as_ref().map(ImageEngine::fd_counts)
+    }
+
+    /// Loads every weight now, by painting a tiny picture in one step, so
+    /// the next real picture starts at once. Not kept in the log.
+    pub fn warm_up(&mut self) -> Result<(), PortError> {
+        self.load()?;
+        let steps = self.setup.steps;
+        self.setup.steps = 1;
+        let done = self.generate("a photo".into(), NEGATIVE, (64, 64), 1, 0);
+        self.setup.steps = steps;
+        if let Ok(mut log) = self.log.lock() {
+            log.pictures.pop();
+        }
+        done.map(|_| ())
     }
 
     fn context_options(&self) -> ImageOptions {

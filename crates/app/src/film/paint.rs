@@ -21,12 +21,14 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use storyfilm_adapter_engines::image::ImageStage;
-use storyfilm_adapter_engines::painter::{MAX_DESCRIPTION, SdImageModel};
+use storyfilm_adapter_engines::painter::{MAX_DESCRIPTION, SdImageModel, StepProgress};
 use storyfilm_application::StopSignal;
 use storyfilm_application::media::Image;
 use storyfilm_application::ports::Model;
 use storyfilm_domain::models::{self, CandidateKind, PictureSetup};
 
+use crate::models::resident;
+use crate::models::store::{EngineFile, Store};
 use crate::platform::{Heat, Platform};
 use crate::speedtest::measure::{CpuInfo, MemoryWatch};
 use crate::speedtest::plan::{Plan, gb};
@@ -84,7 +86,7 @@ fn crop_size(w: u32, h: u32) -> (u32, u32) {
     }
 }
 
-fn setup(quality: Quality) -> PictureSetup {
+pub(crate) fn setup(quality: Quality) -> PictureSetup {
     let (width, height) = quality.paint_size();
     match models::candidate(MODEL).map(|c| c.kind) {
         Some(CandidateKind::Picture(p)) => PictureSetup { width, height, ..p },
@@ -92,13 +94,13 @@ fn setup(quality: Quality) -> PictureSetup {
     }
 }
 
-fn model_name() -> &'static str {
+pub(crate) fn model_name() -> &'static str {
     "Realistic Vision 6 + LCM"
 }
 
 /// Model files on the phone and what is still to download.
-pub fn plan(root: &Path, free_bytes: u64) -> Plan {
-    Plan::new(&speedtest::Paths::new(root).models, &[MODEL], free_bytes)
+pub fn plan(store: &Store, free_bytes: u64) -> Plan {
+    Plan::new(store, &store.scan(), &[MODEL], free_bytes)
 }
 
 /// One line about the download, or `None` when everything is there.
@@ -291,21 +293,51 @@ pub(crate) trait Painter {
 }
 
 struct Realistic {
-    model: SdImageModel,
+    /// Always `Some` until dropped.
+    model: Option<Box<SdImageModel>>,
+    /// Open model files: picked files are read through these.
+    files: Vec<EngineFile>,
     size: (u32, u32),
+    /// Lent by "Load to RAM": given back when painting ends.
+    lent: Option<resident::Info>,
+}
+
+impl Realistic {
+    fn model(&mut self) -> &mut SdImageModel {
+        self.model
+            .as_mut()
+            .expect("the model is there until dropped")
+    }
+}
+
+impl Drop for Realistic {
+    fn drop(&mut self) {
+        if let (Some(info), Some(mut model)) = (self.lent.take(), self.model.take()) {
+            model.set_progress(None);
+            resident::give_back(resident::Resident {
+                candidate: info.candidate,
+                model: resident::Loaded::Picture(model),
+                files: std::mem::take(&mut self.files),
+                info,
+            });
+        }
+    }
 }
 
 impl Painter for Realistic {
     fn load(&mut self) -> Result<(), String> {
-        self.model.load().map_err(|e| e.to_string())
+        self.model().load().map_err(|e| e.to_string())
     }
     fn paint(&mut self, description: &str, seed: u64) -> Result<Image, String> {
-        self.model
-            .paint_description(description, self.size.0, self.size.1, seed)
+        let (w, h) = self.size;
+        self.model()
+            .paint_description(description, w, h, seed)
             .map_err(|e| e.to_string())
     }
     fn first_step_ms(&self) -> u64 {
         self.model
+            .as_ref()
+            .expect("the model is there until dropped")
             .log()
             .lock()
             .ok()
@@ -314,6 +346,8 @@ impl Painter for Realistic {
     }
     fn steps(&self) -> u32 {
         self.model
+            .as_ref()
+            .expect("the model is there until dropped")
             .log()
             .lock()
             .ok()
@@ -331,13 +365,10 @@ fn realistic(
     threads: u32,
     stop: &StopSignal,
 ) -> Result<Box<dyn Painter>, String> {
-    let setup = setup(quality);
-    let files = speedtest::picture_files(&speedtest::Paths::new(root), &setup)
-        .ok_or("a model file is missing from the list")?;
     let last_note = Arc::new(AtomicU32::new(0));
-    let model = SdImageModel::new(model_name(), setup, files, threads, stop.clone())
-        .with_low_memory()
-        .with_progress(Box::new(move |stage, done, total| {
+    let progress: StepProgress = Box::new({
+        let platform = platform.clone();
+        move |stage, done, total| {
             let (words, progress) = match stage {
                 ImageStage::Loading => (format!("Loading the model: part {done} of {total}"), -1.0),
                 ImageStage::Sampling => (
@@ -359,10 +390,44 @@ fn realistic(
                 );
             }
             say(words, progress);
+        }
+    });
+    let size = quality.paint_size();
+    // "Load to RAM" kept it in memory: use it, then give it back.
+    if let Some(r) = resident::borrow(MODEL)
+        && let resident::Loaded::Picture(mut model) = r.model
+    {
+        model.set_progress(Some(progress));
+        model.set_stop(stop.clone());
+        return Ok(Box::new(Realistic {
+            model: Some(model),
+            files: r.files,
+            size,
+            lent: Some(r.info),
         }));
+    }
+    // One AI model in memory at a time.
+    if let Some(old) = resident::unload() {
+        log::info!("freed {old} to paint");
+    }
+    let setup = setup(quality);
+    let store = crate::models::store(root, platform.clone());
+    let opened = crate::models::open_picture_files(&store, &setup, &mut |name, done, total| {
+        say(
+            format!("Checking {name}: {} of {}", gb(done), gb(total)),
+            done as f32 / total.max(1) as f32,
+        );
+        !stop.is_requested()
+    })?;
+    let (paths, files) = opened.ok_or("stopped")?;
+    let model = SdImageModel::new(model_name(), setup, paths, threads, stop.clone())
+        .with_low_memory()
+        .with_progress(progress);
     Ok(Box::new(Realistic {
-        model,
-        size: quality.paint_size(),
+        model: Some(Box::new(model)),
+        files,
+        size,
+        lent: None,
     }))
 }
 
@@ -493,7 +558,8 @@ fn run(
     let mut download_s = 0.0;
     if download {
         let free = platform.device().map_or(0, |d| d.storage_free_bytes);
-        let plan = plan(root, free);
+        let store = crate::models::store(root, platform.clone());
+        let plan = plan(&store, free);
         if !plan.fits() {
             return Err(format!(
                 "Not enough free space: the model needs {} more.",
@@ -522,6 +588,7 @@ fn run(
             if speedtest::download(platform.as_ref(), f, stop, &sink)?.is_none() {
                 return Ok(None);
             }
+            store.downloaded(f.file)?;
         }
         download_s = started.elapsed().as_secs_f64();
     }
@@ -532,7 +599,11 @@ fn run(
     say("Loading the model", -1.0);
     let started = Instant::now();
     let watch = MemoryWatch::start();
-    let mut painter = make(platform.clone(), threads, stop)?;
+    let mut painter = match make(platform.clone(), threads, stop) {
+        Ok(p) => p,
+        Err(_) if stop.is_requested() => return Ok(None),
+        Err(e) => return Err(e),
+    };
     let painted = painter
         .load()
         .and_then(|()| painter.paint(description, seed));

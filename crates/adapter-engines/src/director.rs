@@ -86,6 +86,11 @@ impl LlmLanguageModel {
         self
     }
 
+    /// How picked model files were opened, once loaded.
+    pub fn fd_counts(&self) -> Option<crate::FdCounts> {
+        self.llm.as_ref().map(Llm::fd_counts)
+    }
+
     /// Shared log: load times and every answer with its speed.
     pub fn log(&self) -> Arc<Mutex<LlmLog>> {
         self.log.clone()

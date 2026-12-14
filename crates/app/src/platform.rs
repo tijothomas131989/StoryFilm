@@ -2,8 +2,6 @@
 //! keeping the screen on, and model downloads. On Android this goes through
 //! one Kotlin method (`StoryFilmApp.bridge`); elsewhere a small stand-in.
 
-use std::path::Path;
-
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use storyfilm_domain::models::ModelFile;
@@ -172,6 +170,15 @@ impl DownloadStatus {
     }
 }
 
+/// Where a model download goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DownloadDest {
+    /// A file in the app's own storage.
+    App(std::path::PathBuf),
+    /// A file called `name` in the folder the person picked.
+    Folder { tree: String, name: String },
+}
+
 pub trait Platform: Send + Sync {
     fn device(&self) -> Result<DeviceReport, String>;
     fn heat(&self) -> Heat;
@@ -183,7 +190,11 @@ pub trait Platform: Send + Sync {
     }
     /// Starts (or joins) a download of `file` to `dest`. The file gets its
     /// name only after its SHA-256 matched.
-    fn download_start(&self, file: &ModelFile, dest: &Path) -> Result<DownloadStatus, String>;
+    fn download_start(
+        &self,
+        file: &ModelFile,
+        dest: &DownloadDest,
+    ) -> Result<DownloadStatus, String>;
     fn download_status(&self, id: &str) -> Result<DownloadStatus, String>;
     fn download_cancel(&self, id: &str);
     /// Any other bridge command; returns its `ok` value.
@@ -197,14 +208,21 @@ pub trait Platform: Send + Sync {
 }
 
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
-fn download_args(file: &ModelFile, dest: &Path) -> Value {
-    json!({
+fn download_args(file: &ModelFile, dest: &DownloadDest) -> Value {
+    let mut v = json!({
         "id": file.id,
         "url": file.url(),
-        "dest": dest.to_string_lossy(),
         "bytes": file.bytes,
         "sha256": file.sha256,
-    })
+    });
+    match dest {
+        DownloadDest::App(p) => v["dest"] = json!(p.to_string_lossy()),
+        DownloadDest::Folder { tree, name } => {
+            v["tree"] = json!(tree);
+            v["name"] = json!(name);
+        }
+    }
+    v
 }
 
 /// Reads `{"ok": …}` or `{"error": "…"}`.
@@ -344,7 +362,11 @@ mod android {
                 ExitInfo::default()
             })
         }
-        fn download_start(&self, file: &ModelFile, dest: &Path) -> Result<DownloadStatus, String> {
+        fn download_start(
+            &self,
+            file: &ModelFile,
+            dest: &DownloadDest,
+        ) -> Result<DownloadStatus, String> {
             ask("download_start", download_args(file, dest))
         }
         fn download_status(&self, id: &str) -> Result<DownloadStatus, String> {
@@ -396,8 +418,15 @@ impl Platform for HostPlatform {
         Err("Copy works on the phone only.".into())
     }
     fn keep_screen_on(&self, _on: bool) {}
-    fn download_start(&self, file: &ModelFile, dest: &Path) -> Result<DownloadStatus, String> {
+    fn download_start(
+        &self,
+        file: &ModelFile,
+        dest: &DownloadDest,
+    ) -> Result<DownloadStatus, String> {
         // Tests put finished files in place themselves.
+        let DownloadDest::App(dest) = dest else {
+            return Err("Downloads work on the phone only.".into());
+        };
         if dest.metadata().is_ok_and(|m| m.len() == file.bytes) {
             return Ok(DownloadStatus {
                 id: file.id.into(),

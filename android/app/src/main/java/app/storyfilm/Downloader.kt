@@ -1,12 +1,17 @@
 package app.storyfilm
 
 import android.content.Context
+import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.os.StatFs
+import android.provider.DocumentsContract
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.UnknownHostException
@@ -51,7 +56,11 @@ object Downloader {
         val running = jobs[id]
         if (running != null && running.state !in listOf("done", "failed", "cancelled")) return describe(running)
         val url = args.getString("url")
-        val dest = File(args.getString("dest"))
+        val dest: Target = if (args.has("tree")) {
+            DocTarget(context, Uri.parse(args.getString("tree")), args.getString("name"))
+        } else {
+            FileTarget(File(args.getString("dest")))
+        }
         val bytes = args.getLong("bytes")
         val sha = args.getString("sha256").lowercase()
         val first = URL(url)
@@ -83,34 +92,90 @@ object Downloader {
         .put("total", job.total)
         .put("error", job.error ?: JSONObject.NULL)
 
-    private fun run(context: Context, job: Job, url: URL, dest: File, bytes: Long, sha: String) {
-        dest.parentFile?.mkdirs()
-        if (dest.exists() && dest.length() == bytes) {
+    /**
+     * Where a download goes: a file in the app's storage, or a file in the
+     * folder the person picked (see [ModelFolder]). The half-done file is
+     * "<name>.part"; it gets its real name only after the checksum matched.
+     */
+    private interface Target {
+        /** Size of a finished file with the real name, or -1. */
+        fun finishedSize(): Long
+        fun partSize(): Long
+        fun deletePart()
+        fun readPart(): InputStream
+        fun appendPart(): OutputStream
+        fun finish()
+        fun freeBytes(context: Context): Long = StatFs(context.filesDir.path).availableBytes
+    }
+
+    private class FileTarget(val dest: File) : Target {
+        val part = File(dest.path + ".part")
+        init { dest.parentFile?.mkdirs() }
+        override fun finishedSize() = if (dest.exists()) dest.length() else -1L
+        override fun partSize() = part.length()
+        override fun deletePart() { part.delete() }
+        override fun readPart(): InputStream = FileInputStream(part)
+        override fun appendPart(): OutputStream = FileOutputStream(part, true)
+        override fun finish() {
+            if (!part.renameTo(dest)) throw IOException("Could not save the file.")
+        }
+        override fun freeBytes(context: Context): Long = StatFs(dest.parentFile!!.path).availableBytes
+    }
+
+    private class DocTarget(val context: Context, val tree: Uri, val name: String) : Target {
+        val resolver = context.contentResolver
+        val partName = "$name.part"
+        fun find(n: String): JSONObject? {
+            val files = ModelFolder.list(context, JSONObject().put("tree", tree.toString()))
+            return (0 until files.length()).map { files.getJSONObject(it) }.firstOrNull { it.getString("name") == n }
+        }
+        fun partUri(): Uri = find(partName)?.let { Uri.parse(it.getString("uri")) }
+            ?: Uri.parse(ModelFolder.create(context, JSONObject().put("tree", tree.toString()).put("name", partName)))
+        override fun finishedSize() = find(name)?.getLong("size") ?: -1L
+        override fun partSize() = find(partName)?.getLong("size") ?: 0L
+        override fun deletePart() {
+            find(partName)?.let { DocumentsContract.deleteDocument(resolver, Uri.parse(it.getString("uri"))) }
+        }
+        override fun readPart(): InputStream = resolver.openInputStream(partUri())
+            ?: throw IOException("Could not read the half-done file.")
+        override fun appendPart(): OutputStream {
+            val pfd = resolver.openFileDescriptor(partUri(), "wa")
+                ?: throw IOException("Could not write to the models folder.")
+            return ParcelFileDescriptor.AutoCloseOutputStream(pfd)
+        }
+        override fun finish() {
+            find(name)?.let { DocumentsContract.deleteDocument(resolver, Uri.parse(it.getString("uri"))) }
+            val part = find(partName) ?: throw IOException("The downloaded file went missing.")
+            ModelFolder.rename(context, JSONObject().put("uri", part.getString("uri")).put("name", name))
+        }
+    }
+
+    private fun run(context: Context, job: Job, url: URL, dest: Target, bytes: Long, sha: String) {
+        if (dest.finishedSize() == bytes) {
             job.done = bytes
             job.state = "done"
             return
         }
-        val part = File(dest.path + ".part")
-        if (part.length() > bytes) part.delete()
-        val free = StatFs(dest.parentFile!!.path).availableBytes
-        val need = bytes - part.length()
+        if (dest.partSize() > bytes) dest.deletePart()
+        val free = dest.freeBytes(context)
+        val need = bytes - dest.partSize()
         if (free < need + 200L * 1024 * 1024) {
             throw IOException("Not enough free space: this file needs ${mb(need)} MB more, the phone has ${mb(free)} MB free.")
         }
 
         val digest = MessageDigest.getInstance("SHA-256")
-        if (part.length() > 0) {
+        if (dest.partSize() > 0) {
             job.state = "checking"
-            hashInto(digest, part, job)
+            dest.readPart().use { hashInto(digest, it, job) }
         }
-        job.done = part.length()
+        job.done = dest.partSize()
         job.state = "downloading"
 
         var failures = 0
         while (job.done < bytes) {
             if (job.cancel) throw IOException("Stopped.")
             try {
-                fetch(job, url, part, digest, bytes)
+                fetch(job, url, dest, digest, bytes)
                 failures = 0
             } catch (e: IOException) {
                 if (job.cancel) throw IOException("Stopped.")
@@ -122,18 +187,18 @@ object Downloader {
         job.state = "verifying"
         val hex = digest.digest().joinToString("") { "%02x".format(it) }
         if (hex != sha) {
-            part.delete()
+            dest.deletePart()
             throw IOException("The downloaded file is damaged (wrong checksum). It was deleted; please try again.")
         }
-        if (!part.renameTo(dest)) throw IOException("Could not save the file.")
+        dest.finish()
         job.state = "done"
     }
 
-    /** One request: follows allowed redirects and appends to [part]. */
-    private fun fetch(job: Job, start: URL, part: File, digest: MessageDigest, bytes: Long) {
+    /** One request: follows allowed redirects and appends to the half-done file. */
+    private fun fetch(job: Job, start: URL, dest: Target, digest: MessageDigest, bytes: Long) {
         var url = start
         repeat(10) {
-            val have = part.length()
+            val have = dest.partSize()
             val conn = url.openConnection() as HttpURLConnection
             conn.instanceFollowRedirects = false
             conn.connectTimeout = 20_000
@@ -155,11 +220,12 @@ object Downloader {
                         val append = code == 206 && have > 0
                         if (!append && have > 0) {
                             // The server ignored the range: start again.
+                            dest.deletePart()
                             digest.reset()
                             job.done = 0
                         }
                         conn.inputStream.use { input ->
-                            FileOutputStream(part, append).use { out ->
+                            dest.appendPart().use { out ->
                                 val buf = ByteArray(1 shl 20)
                                 while (true) {
                                     if (job.cancel) throw IOException("Stopped.")
@@ -175,7 +241,7 @@ object Downloader {
                         return
                     }
                     416 -> if (have == bytes) return else {
-                        part.delete(); digest.reset(); job.done = 0
+                        dest.deletePart(); digest.reset(); job.done = 0
                         throw IOException("Download had to restart.")
                     }
                     401, 403 -> throw SecurityException("The server refused the download (HTTP $code).")
@@ -189,18 +255,16 @@ object Downloader {
         throw IOException("Too many redirects.")
     }
 
-    private fun hashInto(digest: MessageDigest, file: File, job: Job) {
-        FileInputStream(file).use { input ->
-            val buf = ByteArray(1 shl 20)
-            var seen = 0L
-            while (true) {
-                if (job.cancel) throw IOException("Stopped.")
-                val n = input.read(buf)
-                if (n < 0) break
-                digest.update(buf, 0, n)
-                seen += n
-                job.done = seen
-            }
+    private fun hashInto(digest: MessageDigest, input: InputStream, job: Job) {
+        val buf = ByteArray(1 shl 20)
+        var seen = 0L
+        while (true) {
+            if (job.cancel) throw IOException("Stopped.")
+            val n = input.read(buf)
+            if (n < 0) break
+            digest.update(buf, 0, n)
+            seen += n
+            job.done = seen
         }
     }
 

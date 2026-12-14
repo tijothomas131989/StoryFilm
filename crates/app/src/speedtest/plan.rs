@@ -1,9 +1,10 @@
 //! Which files the chosen models need, which are already on the phone, and
 //! whether the rest fits. Shown before anything downloads.
 
-use std::path::{Path, PathBuf};
-
 use storyfilm_domain::models::{self, ModelFile};
+
+use crate::models::store::{Scan, Store};
+use crate::platform::DownloadDest;
 
 /// Keep this much free after downloading, so the phone stays healthy.
 pub const SPARE_BYTES: u64 = 1_500_000_000;
@@ -11,7 +12,8 @@ pub const SPARE_BYTES: u64 = 1_500_000_000;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FilePlan {
     pub file: &'static ModelFile,
-    pub path: PathBuf,
+    /// Where a download of it goes.
+    pub dest: DownloadDest,
     /// Bytes already on the phone (a finished file, or part of one).
     pub have: u64,
 }
@@ -30,23 +32,16 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// `free_bytes` is the phone's free storage now.
-    pub fn new(models_dir: &Path, candidates: &[&'static str], free_bytes: u64) -> Self {
+    /// `scan` says where the files are (see [`Store::scan`]); `free_bytes`
+    /// is the phone's free storage now.
+    pub fn new(store: &Store, scan: &Scan, candidates: &[&'static str], free_bytes: u64) -> Self {
         let files = models::files_for(candidates)
             .into_iter()
-            .map(|file| {
-                let path = models_dir.join(file.local_name());
-                let done = path.metadata().map(|m| m.len()).unwrap_or(0);
-                let have = if done == file.bytes {
-                    done
-                } else {
-                    // A half-done download is kept and resumed.
-                    let part = PathBuf::from(format!("{}.part", path.display()));
-                    part.metadata()
-                        .map(|m| m.len().min(file.bytes))
-                        .unwrap_or(0)
-                };
-                FilePlan { file, path, have }
+            .map(|file| FilePlan {
+                file,
+                dest: store.download_dest(scan, file),
+                // A half-done download is kept and resumed.
+                have: scan.file(file.id).map_or(0, |f| f.have()),
             })
             .collect();
         Self {
@@ -103,19 +98,16 @@ impl Plan {
     }
 
     /// Size and state of one candidate's files, e.g. "2.6 GB, on phone".
-    pub fn candidate_line(&self, candidate: &str, models_dir: &Path) -> String {
+    pub fn candidate_line(candidate: &str, scan: &Scan) -> String {
         let Some(c) = models::candidate(candidate) else {
             return String::new();
         };
         let files: Vec<&'static ModelFile> =
             c.file_ids().into_iter().filter_map(models::file).collect();
         let bytes: u64 = files.iter().map(|f| f.bytes).sum();
-        let ready = files.iter().all(|f| {
-            models_dir
-                .join(f.local_name())
-                .metadata()
-                .is_ok_and(|m| m.len() == f.bytes)
-        });
+        let ready = files
+            .iter()
+            .all(|f| scan.file(f.id).is_some_and(|s| s.is_ready()));
         format!("{}{}", gb(bytes), if ready { ", on phone" } else { "" })
     }
 }
@@ -139,7 +131,10 @@ mod tests {
     #[test]
     fn counts_shared_files_once_and_checks_space() {
         let dir = std::env::temp_dir().join(format!("sf-plan-{}", std::process::id()));
-        let p = Plan::new(&dir, &["qwen3_4b", "flux2_klein_4b"], 100_000_000_000);
+        let store = Store::new(&dir, std::sync::Arc::new(crate::models::docs::DirDocs));
+        let scan = store.scan();
+        let plan = |c: &[&'static str], free| Plan::new(&store, &scan, c, free);
+        let p = plan(&["qwen3_4b", "flux2_klein_4b"], 100_000_000_000);
         // Qwen3 is both a director and the klein text reader: one download.
         assert_eq!(
             p.files
@@ -152,13 +147,10 @@ mod tests {
         assert!(p.fits());
         assert!(p.summary().starts_with("To download: "), "{}", p.summary());
 
-        let small = Plan::new(&dir, &["gemma4_e2b"], 2_000_000_000);
+        let small = plan(&["gemma4_e2b"], 2_000_000_000);
         assert!(!small.fits());
         assert!(small.summary().contains("Not enough space"));
-        assert_eq!(
-            Plan::new(&dir, &[], 0).summary(),
-            "Tick at least one model."
-        );
+        assert_eq!(plan(&[], 0).summary(), "Tick at least one model.");
     }
 
     #[test]

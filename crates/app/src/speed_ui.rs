@@ -22,6 +22,7 @@ use crate::{DirectorItem, MainWindow, ModelRow, PictureItem};
 
 struct State {
     paths: Paths,
+    root: std::path::PathBuf,
     platform: Arc<dyn Platform>,
     selected: RefCell<Vec<&'static str>>,
     device: RefCell<DeviceReport>,
@@ -79,8 +80,11 @@ fn known(bytes: u64) -> String {
 
 fn refresh_models(ui: &MainWindow, s: &State) {
     let selected = s.selected.borrow();
+    let store = crate::models::store(&s.root, s.platform.clone());
+    let scan = store.scan();
     let plan = Plan::new(
-        &s.paths.models,
+        &store,
+        &scan,
         &selected,
         s.device.borrow().storage_free_bytes,
     );
@@ -92,7 +96,7 @@ fn refresh_models(ui: &MainWindow, s: &State) {
             id: c.id.into(),
             name: c.name.into(),
             note: c.note.into(),
-            size: plan.candidate_line(c.id, &s.paths.models).into(),
+            size: Plan::candidate_line(c.id, &scan).into(),
             checked: selected.contains(&c.id),
         })
         .collect();
@@ -187,6 +191,7 @@ pub fn connect(ui: &MainWindow, root: &Path) {
     };
     let s = Rc::new(State {
         paths: Paths::new(root),
+        root: root.to_path_buf(),
         platform,
         selected: RefCell::new(
             models::CANDIDATES
@@ -310,6 +315,7 @@ pub fn connect(ui: &MainWindow, root: &Path) {
             ui.set_speed_status("Starting…".into());
             let selected = s.selected.borrow().clone();
             let (paths, platform, stop) = (s.paths.clone(), s.platform.clone(), s.stop.clone());
+            let store = crate::models::store(&s.root, s.platform.clone());
             let worker_weak = weak.clone();
             let picture_paths = s.paths.clone();
             let sink: Sink = Arc::new(move |update| {
@@ -330,7 +336,8 @@ pub fn connect(ui: &MainWindow, root: &Path) {
             let weak = weak.clone();
             std::thread::spawn(move || {
                 platform.keep_screen_on(true);
-                let outcome = speedtest::run(&paths, platform.as_ref(), &selected, &stop, &sink);
+                let outcome =
+                    speedtest::run(&paths, &store, platform.as_ref(), &selected, &stop, &sink);
                 drop(claim);
                 platform.keep_screen_on(false);
                 log::info!("speed test ended: {outcome:?}");

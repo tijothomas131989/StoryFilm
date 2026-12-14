@@ -160,7 +160,7 @@ fn last_painted(s: &State) -> Option<Painted> {
 /// what the box is for.
 fn paint_note(s: &State) -> String {
     let free = s.platform.device().map_or(0, |d| d.storage_free_bytes);
-    let plan = paint::plan(&s.root, free);
+    let plan = paint::plan(&crate::models::store(&s.root, s.platform.clone()), free);
     let base = "Type a scene in English. Realistic Vision paints it on this phone, 16:9. (Approved for testing only.)";
     match paint::download_words(&plan) {
         Some(d) => format!("{base} {d}"),
