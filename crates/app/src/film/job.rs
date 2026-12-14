@@ -690,6 +690,7 @@ pub fn test_draft(paths: &Paths, platform: &dyn Platform) -> Result<Draft, Strin
             })
         })
         .unwrap_or_default();
+    log::info!("test pictures: {} photos", photos.len());
     let looks = [
         (
             CameraMove::SlowPush,

@@ -34,17 +34,22 @@ impl Platform for TestPlatform {
 }
 
 fn capture(window: &MinimalSoftwareWindow) -> Image {
+    capture_at(window, W, H)
+}
+
+/// Draws the window at `w`×`h` (it must already have that size).
+fn capture_at(window: &MinimalSoftwareWindow, w: u32, h: u32) -> Image {
     slint::platform::update_timers_and_animations();
-    let mut buffer = vec![Rgb8Pixel::new(0, 0, 0); (W * H) as usize];
+    let mut buffer = vec![Rgb8Pixel::new(0, 0, 0); (w * h) as usize];
     window.request_redraw();
     let drawn = window.draw_if_needed(|renderer| {
-        renderer.render(&mut buffer, W as usize);
+        renderer.render(&mut buffer, w as usize);
     });
     assert!(drawn, "window did not draw");
     let rgb = buffer.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
     Image {
-        width: W,
-        height: H,
+        width: w,
+        height: h,
         rgb,
     }
 }
@@ -245,8 +250,11 @@ fn screens_draw_and_a_film_is_made() {
         ui.get_results_text()
             .contains("Gemma 4 E2B (director): OK, 3 shots")
     );
-    let results = capture(&window);
-    assert_ne!(results.rgb, speed.rgb);
+    // Results are further down the page: draw it tall to see them.
+    const TALL: u32 = 2400;
+    window.set_size(PhysicalSize::new(W, TALL));
+    let results = capture_at(&window, W, TALL);
+    assert!(distinct_colours(&results) > 4);
     save("4-speed-results.png", &results);
 
     // While a model runs: the live panel at the top of the results.
@@ -266,9 +274,30 @@ fn screens_draw_and_a_film_is_made() {
     ui.set_speed_status("Painting with FLUX.2 klein 4B".into());
     ui.set_speed_progress(0.5);
     ui.set_speed_live(run.lines(1_343_000).join("\n").into());
-    let running = capture(&window);
+    let running = capture_at(&window, W, TALL);
     assert_ne!(running.rgb, results.rgb, "the live panel shows");
     save("5-speed-running.png", &running);
+
+    ui.hide().unwrap();
+    drop(ui);
+
+    // Other screens: a small phone (the whole page, very tall), a phone
+    // turned sideways, and a tablet. Everything must fit the width.
+    for (name, w, h) in [
+        ("7-small-phone-whole-page.png", 340, 2600),
+        ("8-landscape.png", 900, 420),
+        ("9-tablet.png", 800, 1280),
+    ] {
+        window.set_size(PhysicalSize::new(w, h));
+        let ui = storyfilm::setup(root.clone()).unwrap();
+        ui.show().unwrap();
+        let img = capture_at(&window, w, h);
+        assert!(distinct_colours(&img) > 4, "{name} looks blank");
+        save(name, &img);
+        ui.hide().unwrap();
+        drop(ui);
+    }
+    window.set_size(PhysicalSize::new(W, H));
 
     std::fs::remove_dir_all(root).unwrap();
 }

@@ -1,7 +1,10 @@
-// StoryFilm's screen: "Make a film" (film.slint) and the speed test.
+// StoryFilm's screen: a top bar, the page, and bottom navigation between
+// "Make a film" (film.slint) and the speed test. Shared pieces and colours
+// are in theme.slint.
 
-import { Button, ScrollView, AboutSlint } from "std-widgets.slint";
+import { AboutSlint } from "std-widgets.slint";
 import { Film, FilmPage, ShotRow } from "film.slint";
+import { AppButton, Bar, Body, Card, Hint, NavBar, Page, Theme, Title, TopBar } from "theme.slint";
 
 export { Film, ShotRow }
 
@@ -25,34 +28,12 @@ export struct PictureItem {
     picture: image,
 }
 
-component Card inherits Rectangle {
-    border-radius: 10px;
-    background: #18214a;
-    VerticalLayout {
-        padding: 10px;
-        spacing: 4px;
-        @children
-    }
-}
-
-component Heading inherits Text {
-    color: #ffd24a;
-    font-size: 15px;
-    font-weight: 700;
-}
-
-component Body inherits Text {
-    color: #dfe4ff;
-    font-size: 13px;
-    wrap: word-wrap;
-}
-
 component ModelCheck inherits Rectangle {
     in property <ModelRow> item;
     in property <bool> enabled: true;
     callback toggled(bool);
-    border-radius: 10px;
-    background: item.checked ? #24346f : #18214a;
+    border-radius: 16px;
+    background: item.checked ? Theme.surface-high : Theme.surface;
     touch := TouchArea {
         enabled: root.enabled;
         clicked => {
@@ -60,47 +41,48 @@ component ModelCheck inherits Rectangle {
         }
     }
     HorizontalLayout {
-        padding: 10px;
-        spacing: 12px;
+        padding: 14px;
+        spacing: 14px;
         VerticalLayout {
             alignment: center;
             Rectangle {
                 width: 22px;
                 height: 22px;
-                border-radius: 5px;
+                border-radius: 6px;
                 border-width: 2px;
-                border-color: root.enabled ? #ffd24a : #55608a;
-                background: root.item.checked ? (root.enabled ? #ffd24a : #55608a) : transparent;
-                Text {
-                    text: root.item.checked ? "✓" : "";
-                    color: #0d1430;
-                    font-size: 15px;
-                    font-weight: 800;
+                border-color: root.enabled ? Theme.primary : Theme.outline;
+                background: root.item.checked ? (root.enabled ? Theme.primary : Theme.outline) : transparent;
+                Path {
+                    width: 16px;
+                    height: 16px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: "M5 12.5 L10 17.5 L19.5 7";
+                    stroke: root.item.checked ? Theme.on-primary : transparent;
+                    stroke-width: 3px;
+                    fill: transparent;
                 }
             }
         }
         VerticalLayout {
-            spacing: 2px;
-            HorizontalLayout {
-                spacing: 8px;
-                Text {
-                    text: root.item.name;
-                    color: #ffffff;
-                    font-size: 15px;
-                    font-weight: 600;
-                    horizontal-stretch: 1;
-                    wrap: word-wrap;
-                }
-                Text {
-                    text: root.item.size;
-                    color: #ffd24a;
-                    font-size: 13px;
-                    horizontal-alignment: right;
-                }
+            spacing: 4px;
+            horizontal-stretch: 1;
+            Text {
+                text: root.item.name;
+                color: Theme.text;
+                font-size: 15px;
+                font-weight: 600;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.item.size;
+                color: Theme.primary;
+                font-size: 13px;
+                wrap: word-wrap;
             }
             Text {
                 text: root.item.note;
-                color: #b8c0e0;
+                color: Theme.text-dim;
                 font-size: 12px;
                 wrap: word-wrap;
             }
@@ -111,58 +93,37 @@ component ModelCheck inherits Rectangle {
 component DirectorCard inherits Card {
     in property <DirectorItem> item;
     in-out property <bool> open: false;
-    Heading { text: root.item.title; }
+    Title { text: root.item.title; }
     Body { text: root.item.summary; }
-    if root.item.script != "": Button {
+    if root.item.script != "": AppButton {
         text: root.open ? "Hide shot script" : "Show shot script";
+        kind: "outline";
         clicked => {
             root.open = !root.open;
         }
     }
     if root.open: Body {
         text: root.item.script;
-        font-size: 14px;
     }
 }
 
 component PictureCard inherits Card {
     in property <PictureItem> item;
-    Heading { text: root.item.title; }
+    Title { text: root.item.title; }
     Image {
         source: root.item.picture;
         image-fit: contain;
         height: self.width * 448 / 768;
     }
-    Body {
+    Hint {
         text: root.item.caption;
         font-size: 12px;
-        color: #b8c0e0;
-    }
-}
-
-component Tab inherits Rectangle {
-    in property <string> label;
-    in property <bool> selected;
-    callback clicked();
-    height: 40px;
-    border-radius: 8px;
-    background: root.selected ? #24346f : #18214a;
-    TouchArea {
-        clicked => {
-            root.clicked();
-        }
-    }
-    Text {
-        text: root.label;
-        color: root.selected ? #ffd24a : #b8c0e0;
-        font-size: 15px;
-        font-weight: root.selected ? 700 : 500;
     }
 }
 
 export component MainWindow inherits Window {
     title: "StoryFilm";
-    background: #0d1430;
+    background: Theme.background;
     preferred-width: 400px;
     preferred-height: 800px;
 
@@ -190,154 +151,112 @@ export component MainWindow inherits Window {
     callback speed-reset-clicked();
 
     VerticalLayout {
-        padding-top: root.safe-area-insets.top + 12px;
-        padding-bottom: root.safe-area-insets.bottom + 8px;
-        padding-left: root.safe-area-insets.left + 14px;
-        padding-right: root.safe-area-insets.right + 14px;
-        spacing: 10px;
+        padding-left: root.safe-area-insets.left;
+        padding-right: root.safe-area-insets.right;
 
-        Text {
-            text: "StoryFilm";
-            color: #ffd24a;
-            font-size: 26px;
-            font-weight: 800;
+        TopBar {
+            title: root.page == 0 ? "Make a film" : "Speed test";
+            inset: root.safe-area-insets.top;
         }
-        HorizontalLayout {
-            spacing: 8px;
-            Tab {
-                label: "Make a film";
-                selected: root.page == 0;
-                clicked => {
-                    root.page = 0;
+
+        if root.page == 0: FilmPage {
+            vertical-stretch: 1;
+        }
+
+        if root.page == 1: Page {
+            vertical-stretch: 1;
+
+            Card {
+                Title { text: "This phone"; }
+                Body { text: root.device-text; }
+            }
+
+            Title { text: "Models to test, in this order"; }
+            Hint { text: "Each model is downloaded once (only from Hugging Face). Your stories never leave the phone."; }
+            for m in root.models: ModelCheck {
+                item: m;
+                enabled: !root.speed-running;
+                toggled(on) => {
+                    root.model-toggled(m.id, on);
                 }
             }
-            Tab {
-                label: "Speed test";
-                selected: root.page == 1;
+            Body {
+                text: root.plan-text;
+                color: root.plan-ok ? Theme.text : Theme.error;
+                font-weight: 600;
+            }
+
+            AppButton {
+                text: root.speed-running ? "Running…" : "Run";
+                kind: "filled";
+                enabled: !root.speed-running && root.plan-ok;
                 clicked => {
-                    root.page = 1;
+                    root.speed-run-clicked();
                 }
             }
-        }
-
-        if root.page == 0: ScrollView {
-            vertical-stretch: 1;
-            VerticalLayout {
-                alignment: start;
-                FilmPage { }
-                AboutSlint { }
-            }
-        }
-
-        if root.page == 1: ScrollView {
-            vertical-stretch: 1;
-            VerticalLayout {
-                alignment: start;
+            HorizontalLayout {
                 spacing: 8px;
-                padding-bottom: 12px;
-
-                Card {
-                    Heading { text: "This phone"; }
-                    Body { text: root.device-text; }
+                AppButton {
+                    text: "Stop";
+                    kind: "outline";
+                    enabled: root.speed-running;
+                    clicked => {
+                        root.speed-stop-clicked();
+                    }
                 }
+                AppButton {
+                    text: "Copy results";
+                    kind: "outline";
+                    enabled: root.results-text != "";
+                    clicked => {
+                        root.speed-copy-clicked();
+                    }
+                }
+            }
 
-                Heading { text: "Models to test (in this order)"; }
+            Body { text: root.speed-status; }
+            if root.speed-running && root.speed-progress >= 0: Bar { value: root.speed-progress; }
+            if root.speed-detail != "": Hint { text: root.speed-detail; }
+            if root.speed-live != "": Card {
+                tint: Theme.surface-high;
+                Title { text: "Running now"; }
+                Body { text: root.speed-live; }
+            }
+
+            if root.directors.length > 0: Title { text: "Shot scripts (Malayalam sample story)"; }
+            for d in root.directors: DirectorCard {
+                item: d;
+            }
+            if root.pictures.length > 0: Title { text: "Pictures"; }
+            for p in root.pictures: PictureCard {
+                item: p;
+            }
+            if root.results-text != "": Card {
+                Title { text: "Results"; }
+                Hint { text: "Copy results copies this, and Running now."; }
                 Body {
-                    text: "Each model is downloaded once (only from Hugging Face). Your stories never leave the phone.";
-                    color: #b8c0e0;
+                    text: root.results-text;
                     font-size: 12px;
                 }
-                for m in root.models: ModelCheck {
-                    item: m;
-                    enabled: !root.speed-running;
-                    toggled(on) => {
-                        root.model-toggled(m.id, on);
-                    }
+            }
+            AppButton {
+                text: "Start over (keeps downloads)";
+                kind: "text";
+                enabled: !root.speed-running && root.results-text != "";
+                clicked => {
+                    root.speed-reset-clicked();
                 }
-                Body {
-                    text: root.plan-text;
-                    color: root.plan-ok ? #dfe4ff : #ff7a7a;
-                    font-weight: 600;
-                }
+            }
 
-                HorizontalLayout {
-                    spacing: 8px;
-                    Button {
-                        text: root.speed-running ? "Running…" : "Run";
-                        primary: true;
-                        enabled: !root.speed-running && root.plan-ok;
-                        clicked => {
-                            root.speed-run-clicked();
-                        }
-                    }
-                    Button {
-                        text: "Stop";
-                        enabled: root.speed-running;
-                        clicked => {
-                            root.speed-stop-clicked();
-                        }
-                    }
-                    Button {
-                        text: "Copy results";
-                        enabled: root.results-text != "";
-                        clicked => {
-                            root.speed-copy-clicked();
-                        }
-                    }
-                }
-                Button {
-                    text: "Start over (keeps downloads)";
-                    enabled: !root.speed-running && root.results-text != "";
-                    clicked => {
-                        root.speed-reset-clicked();
-                    }
-                }
-
-                Text {
-                    text: root.speed-status;
-                    color: #ffffff;
-                    font-size: 14px;
-                    wrap: word-wrap;
-                }
-                if root.speed-running && root.speed-progress >= 0: Rectangle {
-                    height: 8px;
-                    border-radius: 4px;
-                    background: #18214a;
-                    Rectangle {
-                        x: 0;
-                        width: parent.width * clamp(root.speed-progress, 0, 1);
-                        height: parent.height;
-                        border-radius: 4px;
-                        background: #ffd24a;
-                    }
-                }
-                if root.speed-detail != "": Body {
-                    text: root.speed-detail;
-                    color: #b8c0e0;
-                }
-                if root.speed-live != "": Card {
-                    Heading { text: "Running now"; }
-                    Body { text: root.speed-live; }
-                }
-
-                if root.directors.length > 0: Heading { text: "Shot scripts (Malayalam sample story)"; }
-                for d in root.directors: DirectorCard {
-                    item: d;
-                }
-                if root.pictures.length > 0: Heading { text: "Pictures"; }
-                for p in root.pictures: PictureCard {
-                    item: p;
-                }
-                if root.results-text != "": Card {
-                    Heading { text: "Results (Copy results copies this, and Running now)"; }
-                    Body {
-                        text: root.results-text;
-                        font-size: 12px;
-                    }
-                }
-
+            HorizontalLayout {
+                alignment: center;
                 AboutSlint { }
             }
+        }
+
+        NavBar {
+            page <=> root.page;
+            inset: root.safe-area-insets.bottom;
         }
     }
 }
