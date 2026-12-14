@@ -58,8 +58,10 @@ fn refresh_models(ui: &MainWindow, s: &State) {
         &selected,
         s.device.borrow().storage_free_bytes,
     );
-    let rows: Vec<ModelRow> = models::CANDIDATES
-        .iter()
+    // Shown in test order: directors, then pictures, lightest first.
+    let all: Vec<&str> = models::CANDIDATES.iter().map(|c| c.id).collect();
+    let rows: Vec<ModelRow> = speedtest::test_order(&all, &Results::default())
+        .into_iter()
         .map(|c| ModelRow {
             id: c.id.into(),
             name: c.name.into(),
@@ -166,17 +168,26 @@ pub fn connect(ui: &MainWindow, root: &Path) {
         stop: StopSignal::new(),
     });
     refresh_models(ui, &s);
-    let saved = Results::load(&s.paths.results());
-    if saved.as_ref().is_some_and(|r| !r.finished) {
-        ui.set_speed_status("A test was stopped earlier. Press Run to carry on.".into());
+    let mut saved = Results::load(&s.paths.results());
+    if let Some(r) = saved.as_mut() {
+        // The app ended during a model last time (for example Android
+        // closed it for using too much memory): mark that model now.
+        if let Some(msg) = speedtest::recover(r, s.platform.as_ref()) {
+            if let Err(e) = r.save(&s.paths.results()) {
+                log::error!("could not save the results: {e}");
+            }
+            ui.set_speed_status(msg.into());
+        } else if !r.finished {
+            ui.set_speed_status("A test was stopped earlier. Press Run to carry on.".into());
+        }
     }
     show_results(ui, &s.paths, saved.as_ref());
 
     ui.on_model_toggled({
         let (weak, s) = (ui.as_weak(), s.clone());
-        move |index, on| {
+        move |id, on| {
             let Some(ui) = weak.upgrade() else { return };
-            let Some(c) = models::CANDIDATES.get(index.max(0) as usize) else {
+            let Some(c) = models::candidate(id.as_str()) else {
                 return;
             };
             let mut selected = s.selected.borrow_mut();

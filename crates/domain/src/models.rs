@@ -277,7 +277,7 @@ pub static CANDIDATES: &[Candidate] = &[
             height: PICTURE_HEIGHT,
         }),
         default_on: true,
-        note: "Older and small, so fast. Photo look. CreativeML OpenRAIL-M (use rules apply).",
+        note: "Older and small, so fast. Photo look. OpenRAIL-M: approved for testing only.",
     },
     Candidate {
         id: "zimage_turbo",

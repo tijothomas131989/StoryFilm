@@ -1,6 +1,7 @@
 //! What the speed test found. Saved after every model, so closing the app
 //! loses at most the model that was running.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -25,6 +26,18 @@ pub struct Results {
     pub heat_start: Option<Heat>,
     pub heat_end: Option<Heat>,
     pub finished: bool,
+    /// The model being tested now. Still set on the next start means the
+    /// app was closed (or killed) during that model.
+    pub current: Option<Running>,
+    /// How often each model was interrupted by the app closing.
+    pub interruptions: BTreeMap<String, u32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Running {
+    pub id: String,
+    pub started_ms: u64,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -226,12 +239,14 @@ impl Results {
             } else {
                 line(
                     &mut r,
-                    format!(
-                        "- {}: FAILED after {}: {}",
-                        d.name,
-                        duration(d.total_ms as f64 / 1000.0),
-                        d.error.as_deref().unwrap_or("unknown")
-                    ),
+                    match d.error.as_deref().unwrap_or("failed: unknown") {
+                        e if e.starts_with("failed:") => format!("- {}: {e}", d.name),
+                        e => format!(
+                            "- {}: failed after {}: {e}",
+                            d.name,
+                            duration(d.total_ms as f64 / 1000.0)
+                        ),
+                    },
                 );
             }
             for c in &d.calls {
@@ -254,10 +269,10 @@ impl Results {
             if p.shots.is_empty() {
                 line(
                     &mut r,
-                    format!(
-                        "{head}: FAILED: {}",
-                        p.error.as_deref().unwrap_or("unknown")
-                    ),
+                    match p.error.as_deref().unwrap_or("failed: unknown") {
+                        e if e.starts_with("failed:") => format!("{head}: {e}"),
+                        e => format!("{head}: failed: {e}"),
+                    },
                 );
                 continue;
             }

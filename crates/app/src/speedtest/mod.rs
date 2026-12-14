@@ -29,11 +29,12 @@ use storyfilm_domain::{
     Character, Language, Project, SetDef, Shot, ShotScript, Source, Step, StoryBible,
 };
 
-use crate::platform::{Heat, Platform};
+use crate::platform::{ExitInfo, ExitKind, Heat, Platform};
 use measure::{CpuInfo, MemoryWatch};
 use plan::{Plan, gb};
 use results::{
-    CallResult, DirectorResult, DownloadResult, PictureResult, PictureShot, Results, StepTime,
+    CallResult, DirectorResult, DownloadResult, PictureResult, PictureShot, Results, Running,
+    StepTime,
 };
 
 /// The story every director is tested on.
@@ -124,6 +125,9 @@ pub fn run(
     };
 
     let mut r = Results::load(&paths.results()).unwrap_or_default();
+    if let Some(msg) = recover(&mut r, platform) {
+        sink(Update::Status(msg));
+    }
     let device = platform
         .device()
         .map_err(|e| format!("Could not read the phone: {e}"))?;
@@ -140,11 +144,7 @@ pub fn run(
     r.finished = false;
     save(&r)?;
 
-    let todo: Vec<&'static Candidate> = models::CANDIDATES
-        .iter()
-        .filter(|c| selected.contains(&c.id))
-        .filter(|c| !r.has_director(c.id) && !r.has_picture(c.id))
-        .collect();
+    let todo = test_order(selected, &r);
     if todo.is_empty() {
         r.finished = true;
         save(&r)?;
@@ -173,42 +173,57 @@ pub fn run(
         }
     }
 
-    // 2. Directors, then 3. picture models. One model in memory at a time.
-    for c in todo.iter().filter(|c| c.is_director()) {
+    // 2. Each model, lightest first. One model in memory at a time. A mark
+    // is saved before each model, so if Android kills the app the next
+    // start knows which model it was (see `recover`).
+    for c in todo {
         cool_down(platform, stop, sink);
         if stop.is_requested() {
             return Ok(Outcome::Stopped);
         }
-        let CandidateKind::Director { file, format } = c.kind else {
-            continue;
-        };
-        let path = paths.models.join(
-            models::file(file)
-                .map(|f| f.local_name())
-                .unwrap_or_default(),
-        );
-        match run_director(paths, platform, c, &path, format, r.threads, stop, sink) {
-            Some(d) => {
-                r.directors.push(d);
-                save(&r)?;
+        r.current = Some(Running {
+            id: c.id.into(),
+            started_ms: now_ms(),
+        });
+        save(&r)?;
+        let done = match c.kind {
+            CandidateKind::Director { file, format } => {
+                let path = paths.models.join(
+                    models::file(file)
+                        .map(|f| f.local_name())
+                        .unwrap_or_default(),
+                );
+                run_director(paths, platform, c, &path, format, r.threads, stop, sink).map(|d| {
+                    r.directors.push(d);
+                })
             }
-            None => return Ok(Outcome::Stopped),
-        }
-    }
-    for c in todo.iter().filter(|c| !c.is_director()) {
-        cool_down(platform, stop, sink);
-        if stop.is_requested() {
+            CandidateKind::Picture(setup) => {
+                let inputs = picture_requests(paths, &r, setup.width, setup.height);
+                let threads = r.threads;
+                let mut save_picture = |p: &PictureResult| {
+                    put_picture(&mut r, p.clone());
+                    if let Err(e) = save(&r) {
+                        log::error!("{e}");
+                    }
+                };
+                run_pictures(
+                    paths,
+                    platform,
+                    c,
+                    setup,
+                    inputs,
+                    threads,
+                    stop,
+                    sink,
+                    &mut save_picture,
+                )
+                .map(|p| put_picture(&mut r, p))
+            }
+        };
+        r.current = None;
+        save(&r)?;
+        if done.is_none() {
             return Ok(Outcome::Stopped);
-        }
-        let CandidateKind::Picture(setup) = c.kind else {
-            continue;
-        };
-        match run_pictures(paths, platform, c, setup, &r, stop, sink) {
-            Some(p) => {
-                r.pictures.push(p);
-                save(&r)?;
-            }
-            None => return Ok(Outcome::Stopped),
         }
     }
 
@@ -219,6 +234,115 @@ pub fn run(
         "Done. Press Copy results and send them to Claude.".into(),
     ));
     Ok(Outcome::Finished)
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+/// About how much memory a model needs: the size of its files.
+fn weight(c: &Candidate) -> u64 {
+    c.file_ids()
+        .into_iter()
+        .filter_map(models::file)
+        .map(|f| f.bytes)
+        .sum()
+}
+
+/// The models still to test, in test order: directors first (the picture
+/// prompts come from their shot script), then picture models; lightest
+/// first within each, so the heaviest (FLUX.2 klein) runs last.
+pub fn test_order(selected: &[&str], r: &Results) -> Vec<&'static Candidate> {
+    let mut todo: Vec<&'static Candidate> = models::CANDIDATES
+        .iter()
+        .filter(|c| selected.contains(&c.id))
+        .filter(|c| !r.has_director(c.id) && !r.has_picture(c.id))
+        .collect();
+    todo.sort_by_key(|c| (!c.is_director(), weight(c)));
+    todo
+}
+
+/// Adds or replaces a picture model's result.
+fn put_picture(r: &mut Results, p: PictureResult) {
+    match r.pictures.iter_mut().find(|o| o.id == p.id) {
+        Some(o) => *o = p,
+        None => r.pictures.push(p),
+    }
+}
+
+/// Times a model may be cut short by the person closing the app before
+/// it counts as failed.
+const MAX_CLOSED: u32 = 2;
+
+/// If the app ended while a model was being tested, decides what that
+/// means. Out of memory (or no reason known) and crashes mark the model
+/// failed, so it is skipped from now on and never retried in a loop.
+/// Closed by the person: it runs again, but only once more.
+/// Returns a message for the screen.
+pub fn recover(r: &mut Results, platform: &dyn Platform) -> Option<String> {
+    let running = r.current.take()?;
+    let id = running.id.clone();
+    let name = models::candidate(&id).map_or(id.clone(), |c| c.name.to_string());
+    let exit = platform.last_exit();
+    // An exit from before this model started says nothing about it.
+    let exit = if exit.timestamp_ms == 0 || exit.timestamp_ms >= running.started_ms {
+        exit
+    } else {
+        ExitInfo::default()
+    };
+    let count = r.interruptions.entry(id.clone()).or_default();
+    *count += 1;
+    let used = match exit.rss_kb.max(exit.pss_kb) {
+        0 => String::new(),
+        kb => format!(" It was using {}.", gb(kb * 1024)),
+    };
+    let error = match exit.kind() {
+        ExitKind::Memory => format!(
+            "failed: memory. Android closed StoryFilm while this model was running, most likely because the phone ran out of memory.{used}"
+        ),
+        ExitKind::Crash => format!(
+            "failed: crashed ({}).{used}",
+            if exit.description.is_empty() {
+                "no reason given"
+            } else {
+                &exit.description
+            }
+        ),
+        ExitKind::Closed if *count < MAX_CLOSED => {
+            return Some(format!(
+                "The app was closed while testing {name}. Press Run to test it again."
+            ));
+        }
+        ExitKind::Closed => "failed: the app was closed twice while this model was running.".into(),
+    };
+    log::warn!("speed test: {id} {error} (exit {exit:?})");
+    match models::candidate(&id) {
+        Some(c) if c.is_director() => r.directors.push(DirectorResult {
+            id: id.clone(),
+            name: c.name.into(),
+            error: Some(error.clone()),
+            ..DirectorResult::default()
+        }),
+        Some(c) => {
+            let mut p = r
+                .pictures
+                .iter()
+                .find(|p| p.id == id)
+                .cloned()
+                .unwrap_or_else(|| PictureResult {
+                    id: id.clone(),
+                    name: c.name.into(),
+                    ..PictureResult::default()
+                });
+            p.ok = false;
+            p.error = Some(error.clone());
+            put_picture(r, p);
+        }
+        None => {}
+    }
+    Some(format!("{name} {error} It will be skipped."))
 }
 
 /// Downloads one file. `Ok(None)` when stopped.
@@ -665,17 +789,19 @@ fn picture_files(paths: &Paths, setup: &PictureSetup) -> Option<PictureFiles> {
 }
 
 /// Paints the test shots with one picture model. `None` when stopped.
+#[allow(clippy::too_many_arguments)]
 fn run_pictures(
     paths: &Paths,
     platform: &dyn Platform,
     c: &Candidate,
     setup: PictureSetup,
-    results: &Results,
+    (script_from, requests): (String, Vec<PaintRequest>),
+    threads: u32,
     stop: &StopSignal,
     sink: &Sink,
+    on_picture: &mut dyn FnMut(&PictureResult),
 ) -> Option<PictureResult> {
     let name = c.name.trim_end_matches(" (pictures)").to_string();
-    let (script_from, requests) = picture_requests(paths, results, setup.width, setup.height);
     let mut result = PictureResult {
         id: c.id.into(),
         name: c.name.into(),
@@ -693,7 +819,7 @@ fn run_pictures(
     let watch = MemoryWatch::start();
     let current = Arc::new(std::sync::atomic::AtomicUsize::new(1));
     let total = requests.len();
-    let mut model = SdImageModel::new(name.clone(), setup, files, results.threads, stop.clone())
+    let mut model = SdImageModel::new(name.clone(), setup, files, threads, stop.clone())
         .with_progress({
             let (sink, name, current) = (sink.clone(), name.clone(), current.clone());
             Box::new(move |done, steps| {
@@ -734,6 +860,10 @@ fn run_pictures(
                             steps: rec.steps,
                             file,
                         });
+                        // Saved now: if Android stops the app on the next
+                        // picture, this one is kept.
+                        result.peak_memory = result.peak_memory.max(measure::rss_bytes());
+                        on_picture(&result);
                     }
                 }
                 Err(e) => {
@@ -853,15 +983,171 @@ mod tests {
         let CandidateKind::Picture(setup) = c.kind else {
             unreachable!()
         };
-        let results = Results {
-            threads: 2,
-            ..Results::default()
-        };
         std::fs::create_dir_all(paths.dir.join("pictures")).unwrap();
-        let p = run_pictures(&paths, &HostPlatform, c, setup, &results, &stop, &sink).unwrap();
+        let inputs = picture_requests(&paths, &Results::default(), setup.width, setup.height);
+        let p = run_pictures(
+            &paths,
+            &HostPlatform,
+            c,
+            setup,
+            inputs,
+            2,
+            &stop,
+            &sink,
+            &mut |_| {},
+        )
+        .unwrap();
         eprintln!("{p:?}");
         assert!(!p.ok);
         assert!(p.error.is_some());
         start_over(&paths).unwrap();
+    }
+
+    #[test]
+    fn lightest_first_and_flux_klein_last() {
+        let order: Vec<&str> = test_order(
+            &[
+                "gemma4_e2b",
+                "qwen3_4b",
+                "flux2_klein_4b",
+                "realistic_vision_lcm",
+            ],
+            &Results::default(),
+        )
+        .iter()
+        .map(|c| c.id)
+        .collect();
+        assert_eq!(
+            order,
+            [
+                "qwen3_4b",
+                "gemma4_e2b",
+                "realistic_vision_lcm",
+                "flux2_klein_4b"
+            ]
+        );
+        // Tested models are not run again.
+        let mut r = Results::default();
+        r.directors.push(DirectorResult {
+            id: "qwen3_4b".into(),
+            ..DirectorResult::default()
+        });
+        assert_eq!(test_order(&["qwen3_4b"], &r).len(), 0);
+    }
+
+    /// A platform that says how the app last ended.
+    struct Ended(ExitInfo);
+
+    impl Platform for Ended {
+        fn device(&self) -> Result<crate::platform::DeviceReport, String> {
+            HostPlatform.device()
+        }
+        fn heat(&self) -> Heat {
+            Heat::default()
+        }
+        fn copy(&self, _: &str) -> Result<(), String> {
+            Ok(())
+        }
+        fn keep_screen_on(&self, _: bool) {}
+        fn last_exit(&self) -> ExitInfo {
+            self.0.clone()
+        }
+        fn download_start(
+            &self,
+            file: &storyfilm_domain::models::ModelFile,
+            dest: &Path,
+        ) -> Result<crate::platform::DownloadStatus, String> {
+            HostPlatform.download_start(file, dest)
+        }
+        fn download_status(&self, id: &str) -> Result<crate::platform::DownloadStatus, String> {
+            HostPlatform.download_status(id)
+        }
+        fn download_cancel(&self, _: &str) {}
+    }
+
+    fn killed_during(id: &str) -> Results {
+        Results {
+            current: Some(Running {
+                id: id.into(),
+                started_ms: 1_000,
+            }),
+            ..Results::default()
+        }
+    }
+
+    fn exit(reason: i32, description: &str) -> ExitInfo {
+        ExitInfo {
+            reason,
+            timestamp_ms: 2_000,
+            rss_kb: 5_200_000,
+            description: description.into(),
+            ..ExitInfo::default()
+        }
+    }
+
+    #[test]
+    fn killed_for_memory_is_marked_and_skipped() {
+        // Low memory (3), a kill signal (2) and "not known" all count as memory.
+        for info in [exit(3, ""), exit(2, ""), ExitInfo::default()] {
+            let mut r = killed_during("flux2_klein_4b");
+            let msg = recover(&mut r, &Ended(info)).unwrap();
+            assert!(msg.contains("failed: memory"), "{msg}");
+            assert!(r.current.is_none());
+            let p = &r.pictures[0];
+            assert!(!p.ok && p.error.as_deref().unwrap().starts_with("failed: memory"));
+            assert!(
+                test_order(&["flux2_klein_4b"], &r).is_empty(),
+                "never retried"
+            );
+            assert!(r.report().contains("failed: memory"));
+        }
+        // Pictures painted before the kill are kept.
+        let mut r = killed_during("flux2_klein_4b");
+        put_picture(
+            &mut r,
+            PictureResult {
+                id: "flux2_klein_4b".into(),
+                shots: vec![PictureShot::default()],
+                ..PictureResult::default()
+            },
+        );
+        recover(&mut r, &Ended(exit(3, ""))).unwrap();
+        assert_eq!(r.pictures.len(), 1);
+        assert_eq!(r.pictures[0].shots.len(), 1);
+        assert!(r.pictures[0].error.is_some());
+    }
+
+    #[test]
+    fn crashes_fail_and_closing_twice_fails() {
+        let mut r = killed_during("gemma4_e2b");
+        let msg = recover(&mut r, &Ended(exit(5, "signal 11"))).unwrap();
+        assert!(msg.contains("failed: crashed (signal 11)"), "{msg}");
+        assert!(!r.directors[0].ok);
+
+        // Swiped away by the person: one more try, then failed.
+        let mut r = killed_during("qwen3_4b");
+        let msg = recover(&mut r, &Ended(exit(10, ""))).unwrap();
+        assert!(msg.contains("Press Run to test it again"), "{msg}");
+        assert_eq!(test_order(&["qwen3_4b"], &r).len(), 1);
+        r.current = Some(Running {
+            id: "qwen3_4b".into(),
+            started_ms: 1_000,
+        });
+        let msg = recover(&mut r, &Ended(exit(13, "remove task"))).unwrap();
+        assert!(msg.contains("closed twice"), "{msg}");
+        assert!(test_order(&["qwen3_4b"], &r).is_empty());
+
+        // Nothing was running: nothing to do.
+        assert!(recover(&mut Results::default(), &HostPlatform).is_none());
+    }
+
+    #[test]
+    fn an_older_exit_does_not_blame_the_model() {
+        // The app last ended (a crash) before this model started, so the
+        // reason is not known: treated as memory, never retried.
+        let mut r = killed_during("gemma4_e2b");
+        r.current.as_mut().unwrap().started_ms = 5_000;
+        let msg = recover(&mut r, &Ended(exit(5, "old crash"))).unwrap();
+        assert!(msg.contains("failed: memory"), "{msg}");
     }
 }

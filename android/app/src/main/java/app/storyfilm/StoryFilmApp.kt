@@ -14,6 +14,9 @@ import kotlin.system.exitProcess
 class StoryFilmApp : Application() {
     @Volatile private var current = WeakReference<Activity>(null)
 
+    /** Set by Rust while a test runs (see Bridge.keepScreenOn). */
+    @Volatile var keepScreenOn = false
+
     fun currentActivity(): Activity? = current.get()
 
     /** Called from Rust (see crates/app/src/platform). Returns JSON. */
@@ -26,6 +29,7 @@ class StoryFilmApp : Application() {
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
                 current = WeakReference(activity)
+                if (keepScreenOn) Bridge.applyKeepScreenOn(activity, true)
             }
             override fun onActivityCreated(activity: Activity, state: Bundle?) {}
             override fun onActivityStarted(activity: Activity) {}

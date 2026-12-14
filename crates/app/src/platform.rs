@@ -100,6 +100,58 @@ impl Heat {
     }
 }
 
+/// Why the app last ended, from Android (11 and newer).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExitInfo {
+    /// Android's ApplicationExitInfo reason; -1 when not known.
+    pub reason: i32,
+    pub status: i32,
+    pub timestamp_ms: u64,
+    pub pss_kb: u64,
+    pub rss_kb: u64,
+    pub importance: i32,
+    pub description: String,
+}
+
+impl Default for ExitInfo {
+    fn default() -> Self {
+        Self {
+            reason: -1,
+            status: 0,
+            timestamp_ms: 0,
+            pss_kb: 0,
+            rss_kb: 0,
+            importance: 0,
+            description: String::new(),
+        }
+    }
+}
+
+/// What ended the app, in the speed test's terms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExitKind {
+    /// Out of memory, or not known (treated as memory, so it never loops).
+    Memory,
+    Crash,
+    /// The person closed it.
+    Closed,
+}
+
+impl ExitInfo {
+    pub fn kind(&self) -> ExitKind {
+        // ApplicationExitInfo.REASON_*: 1 exit self, 2 signaled, 3 low
+        // memory, 4 crash, 5 native crash, 6 not responding, 9 excessive
+        // resource use, 10 user requested, 11 user stopped, 13 other.
+        match self.reason {
+            4..=6 => ExitKind::Crash,
+            10 | 11 => ExitKind::Closed,
+            13 if self.description.to_lowercase().contains("remove task") => ExitKind::Closed,
+            _ => ExitKind::Memory,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DownloadStatus {
@@ -125,6 +177,10 @@ pub trait Platform: Send + Sync {
     fn heat(&self) -> Heat;
     fn copy(&self, text: &str) -> Result<(), String>;
     fn keep_screen_on(&self, on: bool);
+    /// Why the app last ended (default: not known).
+    fn last_exit(&self) -> ExitInfo {
+        ExitInfo::default()
+    }
     /// Starts (or joins) a download of `file` to `dest`. The file gets its
     /// name only after its SHA-256 matched.
     fn download_start(&self, file: &ModelFile, dest: &Path) -> Result<DownloadStatus, String>;
@@ -229,6 +285,12 @@ mod android {
             if let Err(e) = ask::<bool>("keep_screen_on", json!({ "on": on })) {
                 log::warn!("keep screen on: {e}");
             }
+        }
+        fn last_exit(&self) -> ExitInfo {
+            ask("last_exit", json!({})).unwrap_or_else(|e| {
+                log::warn!("last exit: {e}");
+                ExitInfo::default()
+            })
         }
         fn download_start(&self, file: &ModelFile, dest: &Path) -> Result<DownloadStatus, String> {
             ask("download_start", download_args(file, dest))

@@ -119,3 +119,5 @@ Engines: `native/` (llama.cpp, stable-diffusion.cpp; D14). Models and
 download hosts: `crates/domain/src/models.rs`. Speed test:
 `crates/app/src/speedtest/`. Android bridge: `Bridge.kt`, `Downloader.kt`,
 `crates/app/src/platform.rs`. minSdk is 28 (D13).
+Realistic Vision 6 and its LCM-LoRA are approved for testing only: ask
+the owner again before using them in version 1 (D17).

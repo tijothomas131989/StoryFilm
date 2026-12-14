@@ -34,6 +34,7 @@ object Bridge {
                 "heat" -> heat(app)
                 "copy" -> copy(app, args.getString("text"))
                 "keep_screen_on" -> keepScreenOn(app, args.getBoolean("on"))
+                "last_exit" -> lastExit(app)
                 "download_start" -> Downloader.start(app, args)
                 "download_status" -> Downloader.status(args.getString("id"))
                 "download_cancel" -> Downloader.cancel(args.getString("id"))
@@ -97,13 +98,38 @@ object Bridge {
     }
 
     private fun keepScreenOn(app: StoryFilmApp, on: Boolean): Boolean = onMainThread {
-        val window = app.currentActivity()?.window ?: return@onMainThread false
-        if (on) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        } else {
-            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
+        // Remembered, so it is applied again when the app comes back.
+        app.keepScreenOn = on
+        val activity = app.currentActivity() ?: return@onMainThread false
+        applyKeepScreenOn(activity, on)
         true
+    }
+
+    fun applyKeepScreenOn(activity: android.app.Activity, on: Boolean) {
+        if (on) {
+            activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    /**
+     * Why the app's main process last ended (Android 11+), so a test that
+     * Android killed for memory is noticed on the next start.
+     */
+    private fun lastExit(app: Context): JSONObject {
+        val o = JSONObject().put("reason", -1)
+        if (Build.VERSION.SDK_INT < 30) return o
+        val am = app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val e = am.getHistoricalProcessExitReasons(app.packageName, 0, 10)
+            .firstOrNull { it.processName == app.packageName } ?: return o
+        return o.put("reason", e.reason)
+            .put("status", e.status)
+            .put("timestamp_ms", e.timestamp)
+            .put("pss_kb", e.pss)
+            .put("rss_kb", e.rss)
+            .put("importance", e.importance)
+            .put("description", e.description ?: "")
     }
 
     /** Runs [work] on Android's main thread and waits (at most 5 s). */

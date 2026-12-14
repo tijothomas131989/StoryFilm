@@ -235,7 +235,7 @@ export component MainWindow inherits Window {
     in property <[DirectorItem]> directors;
     in property <[PictureItem]> pictures;
 
-    callback model-toggled(int, bool);
+    callback model-toggled(string, bool);
     callback speed-run-clicked();
     callback speed-stop-clicked();
     callback speed-copy-clicked();
@@ -289,17 +289,17 @@ export component MainWindow inherits Window {
                     Body { text: root.device-text; }
                 }
 
-                Heading { text: "Models to test"; }
+                Heading { text: "Models to test (in this order)"; }
                 Body {
                     text: "Each model is downloaded once (only from Hugging Face). Your stories never leave the phone.";
                     color: #b8c0e0;
                     font-size: 12px;
                 }
-                for m[i] in root.models: ModelCheck {
+                for m in root.models: ModelCheck {
                     item: m;
                     enabled: !root.speed-running;
                     toggled(on) => {
-                        root.model-toggled(i, on);
+                        root.model-toggled(m.id, on);
                     }
                 }
                 Body {

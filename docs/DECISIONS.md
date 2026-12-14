@@ -130,8 +130,18 @@ The app asks for INTERNET only to download models, voices and fonts.
   keeper, director, with JSON grammar and retries), then 3 pictures per
   picture model at 768×448 from the first good shot script (or 3 built-in
   shots). One model in memory at a time.
-- Results are saved after every model and after every download, so
-  closing the app loses at most the model that was running; Run carries on.
+- Order: directors first (the picture prompts come from their shot
+  script), then picture models; lightest first within each, so FLUX.2
+  klein (the heaviest default) runs last.
+- Results are saved after every download, every model and every picture,
+  so closing the app loses at most the picture being painted; Run carries on.
+- Before each model a "now testing" mark is saved. If it is still there on
+  the next start, Android's exit reason (Android 11+) decides: out of
+  memory, a kill signal or no reason known → "failed: memory"; a crash →
+  "failed: crashed"; closed by the person → one more try, then failed.
+  A failed model is skipped from then on, so it never retries in a loop.
+- The screen stays on while downloading and testing, also after leaving
+  the app and coming back.
 - AI threads: the phone's fast cores only (not the slow "little" ones).
 - If the phone reports "severe" heat, it waits up to 2 minutes before the
   next model, so one model's heat does not slow the next.
@@ -139,3 +149,10 @@ The app asks for INTERNET only to download models, voices and fonts.
   download service comes with stage 2's long-job work.
 - Story keeper writes character and place looks in English, because the
   picture models read English.
+
+## D17. Realistic Vision: testing only
+
+Realistic Vision 6 (CreativeML OpenRAIL-M) and LCM-LoRA (OpenRAIL++-M)
+allow commercial use but carry use rules that pass on to users. The owner
+approved them for the speed test only (2026-12-14). Ask the owner again
+before they go into version 1.
