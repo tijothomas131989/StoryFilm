@@ -4,6 +4,7 @@
 //! across threads; the result does not depend on how many.
 
 use crate::camera::Window;
+use crate::grain::{Grain, TILE};
 use crate::look::{FOG_MAX_COLS, FogField, Look};
 
 /// Where one output column samples the picture, and the fog grid.
@@ -63,6 +64,8 @@ pub struct Pass<'a> {
     pub mix: Mix<'a>,
     /// Darkening behind the caption per row, 256 = none.
     pub shade_rows: Option<&'a [u16]>,
+    /// Film grain and this frame's offset into its tile.
+    pub grain: Option<(&'a Grain, (u32, u32))>,
 }
 
 impl Pass<'_> {
@@ -96,6 +99,7 @@ impl Pass<'_> {
                 }
                 color
             });
+            let grain_row = self.grain.map(|(g, (ox, oy))| (g, g.row(y, oy), ox));
             let prev_row = match self.mix {
                 Mix::Previous(prev, _) => Some(&prev[y as usize * w * 3..][..w * 3]),
                 _ => None,
@@ -112,6 +116,9 @@ impl Pass<'_> {
                 let luma = (77 * rgb[0] + 150 * rgb[1] + 29 * rgb[2]) >> 8;
                 let vig = 256u32.saturating_sub(u32::from(self.look.vig_x[x]) + vig_y);
                 let glow = (u32::from(self.look.glow_x[x]) * glow_y) >> 8;
+                let grain = grain_row.map_or(0, |(g, row, ox)| {
+                    g.add(row[(x + ox as usize) & (TILE - 1)], luma)
+                });
                 let fog = if fog_color.is_some() {
                     let i = tap.fog_i as usize;
                     let f = u32::from(tap.fog_f);
@@ -138,6 +145,7 @@ impl Pass<'_> {
                             (v * a + p * (256 - a)) >> 8
                         }
                     };
+                    let v = (v as i32 + grain).clamp(0, 255) as u32;
                     px[c] = ((v * row_shade) >> 8).min(255) as u8;
                 }
             }

@@ -15,78 +15,161 @@ fn blend(rgb: &mut [u8], i: usize, color: [u8; 3], a: f32) {
     }
 }
 
-/// Falling rain streaks at `s` seconds. `strength` 0 to 1 fades them.
-/// The same seed gives the same drops, moving smoothly frame to frame.
+/// One depth layer of rain. Sizes are parts of the frame height, so rain
+/// looks the same at any video size.
+#[derive(Clone, Copy, Debug)]
+struct RainLayer {
+    /// Frame pixels per drop (more = fewer drops).
+    area_per_drop: u32,
+    length: f32,
+    /// Fall speed, frame heights per second.
+    speed: f32,
+    /// Streak width in pixels at 720 lines.
+    width: f32,
+    alpha: f32,
+    /// Sideways lean per pixel of fall.
+    slant: f32,
+}
+
+/// Far rain: many short, thin, faint streaks falling slowly. Near rain:
+/// a few long, wide, soft streaks rushing past (blurred, as a camera sees
+/// drops close to the lens). Heavy rain adds a middle layer.
+const LIGHT_RAIN: [RainLayer; 2] = [
+    RainLayer {
+        area_per_drop: 2_600,
+        length: 0.03,
+        speed: 1.3,
+        width: 1.0,
+        alpha: 0.1,
+        slant: 0.1,
+    },
+    RainLayer {
+        area_per_drop: 16_000,
+        length: 0.16,
+        speed: 2.8,
+        width: 2.4,
+        alpha: 0.09,
+        slant: 0.16,
+    },
+];
+const HEAVY_RAIN: [RainLayer; 3] = [
+    RainLayer {
+        area_per_drop: 1_300,
+        length: 0.035,
+        speed: 1.5,
+        width: 1.0,
+        alpha: 0.12,
+        slant: 0.16,
+    },
+    RainLayer {
+        area_per_drop: 5_000,
+        length: 0.08,
+        speed: 2.2,
+        width: 1.5,
+        alpha: 0.12,
+        slant: 0.22,
+    },
+    RainLayer {
+        area_per_drop: 8_000,
+        length: 0.2,
+        speed: 3.2,
+        width: 2.8,
+        alpha: 0.11,
+        slant: 0.28,
+    },
+];
+
+/// Falling rain at `s` seconds, in depth layers. `strength` 0 to 1 fades
+/// it. The same seed gives the same drops, moving smoothly frame to frame.
 pub fn rain(rgb: &mut [u8], w: u32, h: u32, heavy: bool, seed: u64, s: f32, strength: f32) {
     if strength <= 0.0 || w == 0 || h == 0 {
         return;
     }
+    let layers: &[RainLayer] = if heavy { &HEAVY_RAIN } else { &LIGHT_RAIN };
+    for (k, layer) in layers.iter().enumerate() {
+        let seed = seed ^ 0x5241_494e ^ ((k as u64 + 1) << 40);
+        streaks(rgb, w, h, layer, seed, s, strength);
+    }
+}
+
+fn streaks(rgb: &mut [u8], w: u32, h: u32, layer: &RainLayer, seed: u64, s: f32, strength: f32) {
     let (wf, hf) = (w as f32, h as f32);
-    let count = ((w * h) / if heavy { 1_300 } else { 2_600 }).max(4);
-    let slant = if heavy { 0.28 } else { 0.15 };
-    let color = [212, 220, 232];
-    let mut rng = Rng::new(seed ^ 0x5241_494e);
+    let count = ((w * h) / layer.area_per_drop).max(2);
+    let color = [206, 213, 224];
+    let half = (layer.width * hf / 720.0 / 2.0).max(0.5);
+    let mut rng = Rng::new(seed);
     for _ in 0..count {
         let (r1, r2, r3, r4, r5) = (rng.unit(), rng.unit(), rng.unit(), rng.unit(), rng.unit());
-        let len = hf * if heavy { 0.065 } else { 0.045 } * (0.7 + 0.6 * r3);
-        let speed = hf * if heavy { 2.3 } else { 1.7 } * (0.85 + 0.3 * r4);
+        let len = hf * layer.length * (0.75 + 0.5 * r3);
+        let speed = hf * layer.speed * (0.85 + 0.3 * r4);
         let span = hf + len;
         let head = (r2 * span + speed * s) % span - len;
-        let x = r1 * wf + slant * head;
-        let alpha = (0.14 + 0.16 * r5) * strength * if heavy { 1.25 } else { 1.0 };
+        let x = r1 * wf + layer.slant * head;
+        let alpha = layer.alpha * (0.6 + 0.8 * r5) * strength;
         let first = head.max(0.0) as u32;
         let last = ((head + len) as u32).min(h);
         for y in first..last {
-            let k = (y as f32 - head) / len;
-            let xf = (x + slant * (y as f32 - head)).rem_euclid(wf);
-            let xi = xf as u32;
-            let frac = xf - xi as f32;
-            let a = alpha * (0.25 + 0.75 * k);
+            // Soft at both ends, strongest just below the middle.
+            let k = ((y as f32 - head) / len).clamp(0.0, 1.0);
+            let a = alpha * (std::f32::consts::PI * k).sin().sqrt();
+            let xc = x + layer.slant * (y as f32 - head);
             let row = (y * w) as usize;
-            blend(
-                rgb,
-                (row + xi.min(w - 1) as usize) * 3,
-                color,
-                a * (1.0 - frac),
-            );
-            blend(rgb, (row + ((xi + 1) % w) as usize) * 3, color, a * frac);
+            // Box-filtered coverage across the streak width: smooth edges.
+            let x0 = (xc - half - 1.0).floor() as i32;
+            let x1 = (xc + half + 1.0).ceil() as i32;
+            for px in x0..=x1 {
+                let cover = (half + 0.5 - (px as f32 + 0.5 - xc).abs()).clamp(0.0, 1.0);
+                if cover <= 0.0 {
+                    continue;
+                }
+                let px = px.rem_euclid(w as i32) as usize;
+                blend(rgb, (row + px) * 3, color, a * cover);
+            }
         }
     }
 }
 
-/// Leaves and dust blown across the frame.
+/// Dust and bits of leaf blown across the frame: small soft specks,
+/// stretched a little by their speed.
 pub fn wind(rgb: &mut [u8], w: u32, h: u32, seed: u64, s: f32, strength: f32) {
     if strength <= 0.0 || w == 0 || h == 0 {
         return;
     }
     let (wf, hf) = (w as f32, h as f32);
-    let count = ((w * h) / 14_000).max(3);
+    let count = ((w * h) / 24_000).max(3);
     let mut rng = Rng::new(seed ^ 0x5749_4e44);
     for _ in 0..count {
         let (r1, r2, r3, r4, r5) = (rng.unit(), rng.unit(), rng.unit(), rng.unit(), rng.unit());
         let margin = hf * 0.03;
-        let speed = wf * (0.16 + 0.24 * r3);
+        let speed = wf * (0.12 + 0.2 * r3);
         let x = (r1 * (wf + 2.0 * margin) + speed * s) % (wf + 2.0 * margin) - margin;
-        let wobble = (s * (1.5 + 2.0 * r4) + r5 * std::f32::consts::TAU).sin();
-        let y = r2 * hf + wobble * hf * 0.025;
-        let size = ((1.2 + 2.2 * r5) * hf / 720.0).max(1.0);
+        let wobble = (s * (1.2 + 1.6 * r4) + r5 * std::f32::consts::TAU).sin();
+        let y = r2 * hf + wobble * hf * 0.02;
+        let r = (0.9 + 1.5 * r5) * hf / 720.0;
+        let (rx, ry) = (r * 1.8, r);
         let color = if r4 > 0.5 {
-            [188, 166, 118]
+            [178, 162, 128]
         } else {
-            [118, 136, 70]
+            [104, 118, 72]
         };
-        let alpha = 0.6 * strength;
-        let (x0, y0) = (
-            (x - size / 2.0).max(0.0) as u32,
-            (y - size / 2.0).max(0.0) as u32,
+        let alpha = 0.32 * strength;
+        let (x0, x1) = (
+            (x - rx - 1.0).max(0.0) as u32,
+            ((x + rx + 1.0).max(0.0) as u32).min(w),
         );
-        let (x1, y1) = (
-            ((x + size / 2.0) as u32).min(w),
-            ((y + size / 2.0) as u32).min(h),
+        let (y0, y1) = (
+            (y - ry - 1.0).max(0.0) as u32,
+            ((y + ry + 1.0).max(0.0) as u32).min(h),
         );
         for py in y0..y1 {
             for px in x0..x1 {
-                blend(rgb, ((py * w + px) * 3) as usize, color, alpha);
+                let dx = (px as f32 + 0.5 - x) / rx;
+                let dy = (py as f32 + 0.5 - y) / ry;
+                let d2 = dx * dx + dy * dy;
+                if d2 < 1.0 {
+                    let a = alpha * (1.0 - d2) * (1.0 - d2);
+                    blend(rgb, ((py * w + px) * 3) as usize, color, a);
+                }
             }
         }
     }

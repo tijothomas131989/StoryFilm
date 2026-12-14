@@ -5,23 +5,29 @@
 //! - a cross-fade from the shot before (or from black for the first),
 //! - the light of the time of day and weather: colour grade, sun glow,
 //!   vignette, fog, rain, lightning, wind ([`look`], [`overlay`]),
-//! - the caption, fading in and out.
+//! - the caption, fading in and out,
+//! - light film grain; small pictures are first enlarged sharply
+//!   ([`upscale`]).
 //!
 //! It runs on the CPU, splits each frame across a few threads and reuses
 //! its buffers: no allocation per frame. Same request, same frames.
 
 pub mod camera;
+pub mod grain;
 pub mod look;
 pub mod overlay;
 mod rng;
 mod shade;
+pub mod upscale;
 
-use storyfilm_application::media::Frame;
+use storyfilm_application::media::{Frame, Image};
 use storyfilm_application::{PortError, RenderRequest, Renderer};
 use storyfilm_domain::Shot;
 
+use grain::Grain;
 use look::{FogField, Look, Rain};
 use shade::{Mix, Pass, Tap};
+use upscale::Upscaler;
 
 /// Cross-fade from the shot before, at most this long.
 pub const FADE_MS: u32 = 600;
@@ -42,6 +48,11 @@ pub struct FilmRenderer {
     fog: FogField,
     tables: [[u8; 256]; 3],
     shade_rows: Vec<u16>,
+    grain: Option<Grain>,
+    upscaler: Upscaler,
+    /// This shot's and the shot before's pictures, enlarged when small.
+    big: Image,
+    big_before: Image,
 }
 
 impl Default for FilmRenderer {
@@ -66,7 +77,17 @@ impl FilmRenderer {
             fog: FogField::new(0, 0),
             tables: [[0; 256]; 3],
             shade_rows: Vec::new(),
+            grain: Some(Grain::new()),
+            upscaler: Upscaler::default(),
+            big: empty_image(),
+            big_before: empty_image(),
         }
+    }
+
+    /// No film grain: every frame of a still shot is the same (tests).
+    pub fn without_grain(mut self) -> Self {
+        self.grain = None;
+        self
     }
 
     fn fit(&mut self, w: u32, h: u32) {
@@ -80,10 +101,29 @@ impl FilmRenderer {
     }
 }
 
+fn empty_image() -> Image {
+    Image {
+        width: 0,
+        height: 0,
+        rgb: Vec::new(),
+    }
+}
+
+/// `img`, or `img` enlarged into `big` when it is small for the frame.
+fn sharp<'a>(img: &'a Image, big: &'a mut Image, up: &mut Upscaler, w: u32, h: u32) -> &'a Image {
+    let k = upscale::factor(img.width, img.height, w, h);
+    if k > 1.0 {
+        up.run(img, k, big);
+        big
+    } else {
+        img
+    }
+}
+
 /// One shot's fixed settings, for drawing any of its frames.
 struct ShotPlan<'a> {
     shot: &'a Shot,
-    image: &'a storyfilm_application::media::Image,
+    image: &'a Image,
     look: Look,
     seed: u64,
     duration_s: f32,
@@ -134,6 +174,7 @@ impl FilmRenderer {
         tables: &mut [[u8; 256]; 3],
         mix: Mix<'_>,
         shade_rows: Option<&[u16]>,
+        grain: Option<(&Grain, (u32, u32))>,
         out: &mut [u8],
     ) {
         let img = plan.image;
@@ -167,6 +208,7 @@ impl FilmRenderer {
             fog,
             mix,
             shade_rows,
+            grain,
         };
         shade::run(&pass, out, threads);
     }
@@ -223,20 +265,23 @@ impl Renderer for FilmRenderer {
         self.fit(w, h);
         let fps = req.video.fps as f32;
         let total = req.video.frames_for(req.duration_ms);
+        let image = sharp(req.image, &mut self.big, &mut self.upscaler, w, h);
         let plan = ShotPlan {
             shot: req.shot,
-            image: req.image,
+            image,
             look: Look::new(req.shot.time, req.shot.weather, w, h),
             seed: req.seed,
             duration_s: req.duration_ms as f32 / 1000.0,
         };
 
         // The shot before, frozen on its last frame, to fade from.
+        let big_before = &mut self.big_before;
+        let upscaler = &mut self.upscaler;
         let before = req.previous.map(|p| {
             let frames = req.video.frames_for(p.duration_ms);
             let plan = ShotPlan {
                 shot: p.shot,
-                image: p.image,
+                image: sharp(p.image, big_before, upscaler, w, h),
                 look: Look::new(p.shot.time, p.shot.weather, w, h),
                 seed: p.seed,
                 duration_s: p.duration_ms as f32 / 1000.0,
@@ -254,6 +299,7 @@ impl Renderer for FilmRenderer {
                 &mut self.fog,
                 &mut self.tables,
                 Mix::None,
+                None,
                 None,
                 &mut self.previous,
             );
@@ -311,6 +357,9 @@ impl Renderer for FilmRenderer {
                 &mut self.tables,
                 mix,
                 shade_rows,
+                self.grain
+                    .as_ref()
+                    .map(|g| (g, Grain::offset(req.seed, index))),
                 &mut self.frame.rgb,
             );
             if let Some((prev, end_s)) = &before

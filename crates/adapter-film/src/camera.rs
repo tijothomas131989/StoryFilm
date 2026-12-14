@@ -11,27 +11,45 @@ pub struct Window {
     pub height: f32,
 }
 
-/// Gentle ease in and out that never quite stops, so moves feel smooth
-/// but alive. `t` from 0 to 1.
+/// Part of the move spent speeding up (and the same slowing down).
+const RAMP: f32 = 0.3;
+
+/// Smooth start and stop: the camera speeds up gently over the first 30%
+/// of the shot, glides at an even speed, and slows to a stop over the
+/// last 30%. Speed follows a half cosine on each ramp, so it never jumps.
+/// `t` from 0 to 1.
 pub fn ease(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
-    let smooth = 0.5 - 0.5 * (std::f32::consts::PI * t).cos();
-    0.4 * t + 0.6 * smooth
+    // Distance covered after `t` while speeding up (top speed 1).
+    let ramp = |t: f32| {
+        t / 2.0 - RAMP / (2.0 * std::f32::consts::PI) * (std::f32::consts::PI * t / RAMP).sin()
+    };
+    let total = 1.0 - RAMP;
+    let d = if t < RAMP {
+        ramp(t)
+    } else if t <= 1.0 - RAMP {
+        RAMP / 2.0 + (t - RAMP)
+    } else {
+        total - ramp(1.0 - t)
+    };
+    (d / total).clamp(0.0, 1.0)
 }
 
 /// Size (1 = the whole picture, cover-fitted) and centre (0 to 1) of the
-/// view at `t` (0 to 1, already eased).
+/// view at `t` (0 to 1, already eased). Moves are small (about a tenth of
+/// the picture) and every path stays inside the picture, so a move never
+/// runs into the edge and stops short.
 fn path(movement: CameraMove, t: f32) -> (f32, f32, f32) {
     let lerp = |a: f32, b: f32| a + (b - a) * t;
     match movement {
-        CameraMove::Still => (0.96, 0.5, 0.5),
-        CameraMove::SlowPush => (lerp(1.0, 0.82), 0.5, 0.5),
-        CameraMove::SlowPull => (lerp(0.82, 1.0), 0.5, 0.5),
-        CameraMove::PanLeft => (0.84, lerp(0.62, 0.38), 0.5),
-        CameraMove::PanRight => (0.84, lerp(0.38, 0.62), 0.5),
-        CameraMove::TiltUp => (0.84, 0.5, lerp(0.62, 0.38)),
-        CameraMove::TiltDown => (0.84, 0.5, lerp(0.38, 0.62)),
-        CameraMove::Drift => (lerp(0.93, 0.87), lerp(0.46, 0.54), lerp(0.53, 0.47)),
+        CameraMove::Still => (0.97, 0.5, 0.5),
+        CameraMove::SlowPush => (lerp(1.0, 0.88), 0.5, 0.5),
+        CameraMove::SlowPull => (lerp(0.88, 1.0), 0.5, 0.5),
+        CameraMove::PanLeft => (0.88, lerp(0.555, 0.445), 0.5),
+        CameraMove::PanRight => (0.88, lerp(0.445, 0.555), 0.5),
+        CameraMove::TiltUp => (0.88, 0.5, lerp(0.555, 0.445)),
+        CameraMove::TiltDown => (0.88, 0.5, lerp(0.445, 0.555)),
+        CameraMove::Drift => (lerp(0.95, 0.9), lerp(0.48, 0.52), lerp(0.515, 0.485)),
     }
 }
 
@@ -84,7 +102,7 @@ mod tests {
     fn push_gets_closer_and_pull_goes_back() {
         let at = |m, t| window((1280, 720), (1280, 720), m, Framing::Wide, t, (0.0, 0.0));
         assert_eq!(at(CameraMove::SlowPush, 0.0).width, 1280.0);
-        assert!((at(CameraMove::SlowPush, 1.0).width - 1280.0 * 0.82).abs() < 0.01);
+        assert!((at(CameraMove::SlowPush, 1.0).width - 1280.0 * 0.88).abs() < 0.01);
         assert!(at(CameraMove::SlowPull, 0.0).width < at(CameraMove::SlowPull, 1.0).width);
         // Pan left: the view moves left.
         assert!(at(CameraMove::PanLeft, 1.0).left < at(CameraMove::PanLeft, 0.0).left);
@@ -110,9 +128,34 @@ mod tests {
     }
 
     #[test]
-    fn ease_starts_and_ends_in_place() {
+    fn ease_starts_and_stops_softly() {
         assert_eq!(ease(0.0), 0.0);
         assert!((ease(1.0) - 1.0).abs() < 1e-6);
         assert!(ease(0.25) < 0.25 && ease(0.75) > 0.75);
+        assert!((ease(0.5) - 0.5).abs() < 1e-5);
+        // Speed: near zero at both ends, never jumping, steady in the middle.
+        let speed = |t: f32| (ease(t + 0.001) - ease(t)) / 0.001;
+        assert!(speed(0.0) < 0.05 && speed(0.999) < 0.05);
+        let mut last = 0.0;
+        for i in 0..1000 {
+            let v = speed(i as f32 / 1000.0);
+            assert!(v >= 0.0 && (v - last).abs() < 0.02, "{i}: {v} after {last}");
+            last = v;
+        }
+        assert!((speed(0.4) - speed(0.6)).abs() < 1e-2);
+    }
+
+    #[test]
+    fn moves_never_run_into_the_edge() {
+        // Each move keeps changing until its last frame: nothing is
+        // clamped flat at the picture edge.
+        for &m in CameraMove::ALL {
+            if m == CameraMove::Still {
+                continue;
+            }
+            let at = |t| window((1280, 720), (1280, 720), m, Framing::Wide, t, (0.0, 0.0));
+            let (a, b) = (at(0.97), at(1.0));
+            assert!(a != b, "{m:?} stops early: {a:?}");
+        }
     }
 }

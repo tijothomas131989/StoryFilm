@@ -58,65 +58,69 @@ pub fn grade(time: TimeOfDay, weather: Weather) -> Grade {
             color: color.map(|c| c * s),
         })
     };
+    // Gentle on purpose: a real photo already has its own light, so the
+    // grade only leans it towards the time of day and the weather.
     let mut g = match time {
         TimeOfDay::Dawn => Grade {
-            gain: [1.03, 0.97, 1.02],
-            lift: [0.02, 0.01, 0.03],
-            brightness: 0.95,
-            contrast: 0.97,
-            saturation: 0.92,
-            vignette: 0.28,
-            glow: glow(0.12, 0.42, 0.55, [1.0, 0.72, 0.62], 0.42),
+            gain: [1.02, 0.985, 1.01],
+            lift: [0.012, 0.006, 0.018],
+            brightness: 0.97,
+            contrast: 0.98,
+            saturation: 0.95,
+            vignette: 0.18,
+            glow: glow(0.12, 0.42, 0.55, [1.0, 0.76, 0.66], 0.24),
             ..neutral()
         },
         TimeOfDay::Morning => Grade {
-            gain: [1.03, 1.01, 0.96],
-            brightness: 1.02,
-            saturation: 1.05,
-            vignette: 0.2,
-            glow: glow(0.18, 0.1, 0.6, [1.0, 0.9, 0.7], 0.3),
+            gain: [1.015, 1.005, 0.98],
+            brightness: 1.01,
+            saturation: 1.02,
+            vignette: 0.14,
+            glow: glow(0.18, 0.1, 0.6, [1.0, 0.92, 0.76], 0.16),
             ..neutral()
         },
         TimeOfDay::Noon => Grade {
-            contrast: 1.06,
-            saturation: 1.06,
-            vignette: 0.16,
-            glow: glow(0.5, -0.1, 0.7, [1.0, 0.98, 0.92], 0.14),
+            contrast: 1.03,
+            saturation: 1.02,
+            vignette: 0.12,
+            glow: glow(0.5, -0.1, 0.7, [1.0, 0.98, 0.92], 0.08),
             ..neutral()
         },
         TimeOfDay::Afternoon => Grade {
-            gain: [1.05, 1.0, 0.93],
-            contrast: 1.03,
-            saturation: 1.05,
-            vignette: 0.2,
-            glow: glow(0.86, 0.18, 0.6, [1.0, 0.85, 0.6], 0.26),
+            gain: [1.03, 1.0, 0.96],
+            contrast: 1.02,
+            saturation: 1.03,
+            vignette: 0.14,
+            glow: glow(0.86, 0.18, 0.6, [1.0, 0.86, 0.64], 0.15),
             ..neutral()
         },
         TimeOfDay::Evening => Grade {
-            gain: [1.12, 0.96, 0.8],
-            lift: [0.02, 0.0, 0.0],
-            contrast: 1.06,
-            saturation: 1.1,
-            vignette: 0.32,
-            glow: glow(0.8, 0.38, 0.62, [1.0, 0.6, 0.28], 0.5),
+            gain: [1.07, 0.98, 0.88],
+            lift: [0.012, 0.0, 0.0],
+            contrast: 1.03,
+            saturation: 1.05,
+            vignette: 0.22,
+            glow: glow(0.8, 0.38, 0.62, [1.0, 0.64, 0.34], 0.3),
             ..neutral()
         },
+        // Night still has to read as night on a daylight photo, so this
+        // one is the strongest: darker, bluer, less colour.
         TimeOfDay::Night => Grade {
-            gain: [0.55, 0.66, 0.9],
-            lift: [0.0, 0.01, 0.035],
-            brightness: 0.68,
-            contrast: 1.04,
-            saturation: 0.65,
-            vignette: 0.5,
-            glow: glow(0.75, 0.05, 0.5, [0.45, 0.55, 0.8], 0.18),
+            gain: [0.64, 0.72, 0.9],
+            lift: [0.0, 0.008, 0.025],
+            brightness: 0.74,
+            contrast: 1.02,
+            saturation: 0.7,
+            vignette: 0.34,
+            glow: glow(0.75, 0.05, 0.5, [0.45, 0.55, 0.8], 0.1),
             ..neutral()
         },
     };
     let fog_color = match time {
-        TimeOfDay::Dawn => [222, 208, 212],
-        TimeOfDay::Evening => [214, 186, 168],
-        TimeOfDay::Night => [52, 60, 82],
-        _ => [208, 212, 218],
+        TimeOfDay::Dawn => [220, 210, 212],
+        TimeOfDay::Evening => [210, 190, 176],
+        TimeOfDay::Night => [58, 64, 82],
+        _ => [206, 210, 214],
     };
     let dim_glow = |g: &mut Grade, k: f32| {
         if let Some(glow) = &mut g.glow {
@@ -131,36 +135,36 @@ pub fn grade(time: TimeOfDay, weather: Weather) -> Grade {
     match weather {
         Weather::Clear => {}
         Weather::Cloudy => {
-            g.saturation *= 0.8;
-            g.contrast *= 0.93;
-            g.gain = [g.gain[0] * 0.97, g.gain[1] * 0.99, g.gain[2] * 1.02];
-            dim_glow(&mut g, 0.35);
-            g.fog = haze(0.08, 0.3);
+            g.saturation *= 0.9;
+            g.contrast *= 0.97;
+            g.gain = [g.gain[0] * 0.985, g.gain[1] * 0.995, g.gain[2] * 1.01];
+            dim_glow(&mut g, 0.4);
+            g.fog = haze(0.05, 0.4);
         }
         Weather::Rain => {
-            g.saturation *= 0.75;
-            g.brightness *= 0.86;
-            g.gain = [g.gain[0] * 0.95, g.gain[1] * 0.99, g.gain[2] * 1.04];
-            dim_glow(&mut g, 0.2);
-            g.fog = haze(0.14, 0.4);
+            g.saturation *= 0.86;
+            g.brightness *= 0.93;
+            g.contrast *= 0.97;
+            g.gain = [g.gain[0] * 0.98, g.gain[1] * 0.995, g.gain[2] * 1.02];
+            dim_glow(&mut g, 0.25);
+            g.fog = haze(0.09, 0.5);
             g.rain = Rain::Light;
         }
         Weather::Storm => {
-            g.saturation *= 0.62;
-            g.brightness *= 0.72;
-            g.contrast *= 1.05;
-            g.gain = [g.gain[0] * 0.93, g.gain[1] * 0.98, g.gain[2] * 1.06];
-            g.vignette = (g.vignette + 0.15).min(0.7);
+            g.saturation *= 0.76;
+            g.brightness *= 0.84;
+            g.gain = [g.gain[0] * 0.96, g.gain[1] * 0.99, g.gain[2] * 1.03];
+            g.vignette = (g.vignette + 0.08).min(0.5);
             g.glow = None;
-            g.fog = haze(0.2, 0.5);
+            g.fog = haze(0.13, 0.6);
             g.rain = Rain::Heavy;
             g.lightning = true;
         }
         Weather::Fog => {
-            g.saturation *= 0.8;
-            g.contrast *= 0.88;
+            g.saturation *= 0.88;
+            g.contrast *= 0.93;
             dim_glow(&mut g, 0.6);
-            g.fog = haze(0.55, 1.0);
+            g.fog = haze(0.4, 0.8);
         }
         Weather::Wind => {
             g.wind = true;
@@ -176,7 +180,7 @@ fn neutral() -> Grade {
         brightness: 1.0,
         contrast: 1.0,
         saturation: 1.0,
-        vignette: 0.2,
+        vignette: 0.14,
         glow: None,
         fog: Fog {
             density: 0.0,
@@ -262,10 +266,24 @@ impl Look {
                 x = x * g.brightness * g.gain[c] + g.lift[c];
                 // Lightning lifts the darks most, like a real flash.
                 x += flash * flash_color[c] * (1.0 - 0.5 * x);
-                *slot = (x.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+                *slot = (shoulder(x) * 255.0 + 0.5) as u8;
             }
         }
     }
+}
+
+/// Where highlights start to roll off.
+const KNEE: f32 = 0.86;
+
+/// Soft highlight roll-off, like film: values above the knee bend
+/// smoothly towards white instead of clipping flat, so a brightened sky
+/// keeps its clouds. Below the knee nothing changes.
+fn shoulder(x: f32) -> f32 {
+    if x <= KNEE {
+        return x.max(0.0);
+    }
+    let room = 1.0 - KNEE;
+    KNEE + room * (1.0 - (-(x - KNEE) / room).exp())
 }
 
 /// Lightning brightness (0 to 1) at `s` seconds into a `duration_s` shot:
@@ -315,21 +333,26 @@ impl FogField {
         }
     }
 
-    /// Fills the grid for `fog` at `s` seconds.
+    /// Fills the grid for `fog` at `s` seconds. Fog lies in wide, soft
+    /// banks that drift slowly sideways. It is thickest around the middle
+    /// of the frame, where the far distance usually is in a photo, and
+    /// thinner at the bottom (the near ground) and the top (the sky).
     pub fn update(&mut self, fog: &Fog, height: u32, seed: u64, s: f32) {
         let h = height.max(1) as f32;
         let seed = (seed as u32) ^ (seed >> 32) as u32;
         for j in 0..self.rows {
             let v = (j as u32 * self.cell) as f32 / h;
-            // Thicker near the ground (bottom of the frame).
-            let low = 0.65 + 0.5 * v.min(1.0);
+            let d = (v - 0.48) / 0.34;
+            let band = 0.62 + 0.38 * (-d * d).exp() - 0.12 * (v - 0.7).max(0.0);
             for i in 0..self.cols {
                 let u = (i as u32 * self.cell) as f32 / h;
-                let n1 = value_noise(u * 2.2 + s * 0.045, v * 2.2, seed);
-                let n2 = value_noise(u * 5.5 - s * 0.03, v * 5.5 + s * 0.01, seed ^ 0x9e37);
-                let n = 0.65 * n1 + 0.35 * n2;
-                let d = fog.density * (1.0 - fog.patchy * 0.8 + fog.patchy * 1.6 * n) * low;
-                self.amount[j * self.cols + i] = (d.clamp(0.0, 0.92) * 255.0) as u8;
+                // Wide, slow banks (stretched sideways), with finer wisps
+                // drifting a little faster.
+                let n1 = value_noise(u * 0.9 + s * 0.03, v * 2.4, seed);
+                let n2 = value_noise(u * 2.2 - s * 0.022, v * 4.6 + s * 0.006, seed ^ 0x9e37);
+                let n = 0.72 * n1 + 0.28 * n2;
+                let d = fog.density * (1.0 - fog.patchy * 0.5 + fog.patchy * n) * band;
+                self.amount[j * self.cols + i] = (d.clamp(0.0, 0.85) * 255.0) as u8;
             }
         }
     }
@@ -340,7 +363,8 @@ fn value_noise(x: f32, y: f32, seed: u32) -> f32 {
     let (xi, yi) = (x.floor(), y.floor());
     let (fx, fy) = (x - xi, y - yi);
     let (xi, yi) = (xi as i32, yi as i32);
-    let s = |t: f32| t * t * (3.0 - 2.0 * t);
+    // Quintic fade: smooth slopes too, so no creases along the grid.
+    let s = |t: f32| t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
     let (sx, sy) = (s(fx), s(fy));
     let h = |a: i32, b: i32| hash(a, b, seed);
     let top = h(xi, yi) + (h(xi + 1, yi) - h(xi, yi)) * sx;

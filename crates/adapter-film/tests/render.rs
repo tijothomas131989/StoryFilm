@@ -117,8 +117,17 @@ fn render(r: &mut FilmRenderer, q: Req<'_>) -> Vec<Frame> {
 }
 
 fn simple(shot: &Shot, image: &Image) -> Vec<Frame> {
+    simple_with(FilmRenderer::with_threads(2), shot, image)
+}
+
+/// Without film grain, so frames can be compared exactly.
+fn plain(shot: &Shot, image: &Image) -> Vec<Frame> {
+    simple_with(FilmRenderer::with_threads(2).without_grain(), shot, image)
+}
+
+fn simple_with(mut r: FilmRenderer, shot: &Shot, image: &Image) -> Vec<Frame> {
     render(
-        &mut FilmRenderer::with_threads(2),
+        &mut r,
         Req {
             shot,
             image,
@@ -209,11 +218,14 @@ fn the_camera_really_moves() {
         // Smooth: neighbouring frames are close.
         assert!(diff(&f[30].rgb, &f[31].rgb) < 6.0, "{m:?} jumps");
     }
-    let still = simple(
-        &shot(1, CameraMove::Still, TimeOfDay::Noon, Weather::Clear),
-        &image,
-    );
+    let still_shot = shot(1, CameraMove::Still, TimeOfDay::Noon, Weather::Clear);
+    let still = plain(&still_shot, &image);
     assert!(diff(&still[20].rgb, &still[59].rgb) < 0.01);
+    // Film grain: a still shot is alive, but only just.
+    let grainy = simple(&still_shot, &image);
+    let d = diff(&grainy[20].rgb, &grainy[59].rgb);
+    assert!((0.3..4.0).contains(&d), "grain {d}");
+    assert!(diff(&grainy[30].rgb, &still[30].rgb) < 3.0);
 }
 
 #[test]
@@ -237,7 +249,7 @@ fn next_shot_cross_fades_from_the_last_frame_of_the_one_before() {
     };
     let a = shot(1, CameraMove::SlowPush, TimeOfDay::Evening, Weather::Clear);
     let b = shot(2, CameraMove::PanLeft, TimeOfDay::Noon, Weather::Clear);
-    let mut r = FilmRenderer::with_threads(2);
+    let mut r = FilmRenderer::with_threads(2).without_grain();
     let first = render(
         &mut r,
         Req {
@@ -270,7 +282,7 @@ fn next_shot_cross_fades_from_the_last_frame_of_the_one_before() {
     let mid = &second[fade_frames / 2].rgb;
     assert!(diff(mid, &first.last().unwrap().rgb) > 5.0);
     // ...and after it, only the new shot.
-    let alone = simple(&b, &b_img);
+    let alone = plain(&b, &b_img);
     assert_eq!(second[fade_frames + 1].rgb, alone[fade_frames + 1].rgb);
 }
 
@@ -472,12 +484,20 @@ fn save_sample_frames() {
     };
     let dir = std::path::PathBuf::from(dir).join("frames");
     std::fs::create_dir_all(&dir).unwrap();
-    let video = VideoSettings {
-        width: 640,
-        height: 360,
-        fps: 30,
+    // STORYFILM_TEST_PICTURE: a real picture (SFIM) to look at, at 720p.
+    let real = std::env::var_os("STORYFILM_TEST_PICTURE")
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|b| Image::from_bytes(&b).ok());
+    let video = if real.is_some() {
+        VideoSettings::HD_720
+    } else {
+        VideoSettings {
+            width: 640,
+            height: 360,
+            fps: 30,
+        }
     };
-    let image = scene(768, 448);
+    let image = real.unwrap_or_else(|| scene(768, 448));
     let depth = flat();
     let cap = block_caption("Caption here", 500, 17);
     let mut r = FilmRenderer::new();
