@@ -730,10 +730,7 @@ pub fn test_draft(paths: &Paths, platform: &dyn Platform) -> Result<Draft, Strin
             })
         })
         .unwrap_or_default();
-    let with_faces = photos
-        .iter()
-        .filter(|p| faces_focus(p).is_some())
-        .count();
+    let with_faces = photos.iter().filter(|p| faces_focus(p).is_some()).count();
     log::info!(
         "test pictures: {} photos, {with_faces} with faces",
         photos.len()
