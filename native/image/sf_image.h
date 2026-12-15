@@ -57,6 +57,10 @@ int32_t sf_image_dgl_run(const char* script, const char* settings, uint8_t* rgb,
                          int32_t* height, int32_t* frames, sf_image_progress_cb cb, void* user, char* err,
                          size_t err_len);
 
+// Checks a DGL script's syntax and types without loading any model.
+// Returns 0 when it is valid, -1 otherwise (see err).
+int32_t sf_image_dgl_check(const char* script, char* err, size_t err_len);
+
 // How "/proc/self/fd/N" paths were opened (see native/common/sf_fd_path.c):
 // read through the open file because Android refused to open them again,
 // or opened again directly.

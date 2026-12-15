@@ -347,10 +347,12 @@ extern "C" int32_t sf_image_dgl_run(const char* script, const char* settings, ui
     } else {
         const sd_dgl_value_t* field = sd_dgl_value_field(sd_dgl_result_root(result), "frames");
         const sd_tensor_t* t = field ? sd_dgl_value_tensor(field) : nullptr;
-        if (!t || sd_tensor_type(t) != SD_TENSOR_U8 || sd_tensor_rank(t) != 4 || sd_tensor_dim(t, 0) != 3) {
+        const size_t rank = t ? sd_tensor_rank(t) : 0;
+        if (!t || sd_tensor_type(t) != SD_TENSOR_U8 || (rank != 3 && rank != 4) || sd_tensor_dim(t, 0) != 3) {
             set_err(err, err_len, "the script did not return frames as a U8 video");
         } else {
-            const int64_t w = sd_tensor_dim(t, 1), h = sd_tensor_dim(t, 2), f = sd_tensor_dim(t, 3);
+            // A single picture is [3, width, height]: one frame.
+            const int64_t w = sd_tensor_dim(t, 1), h = sd_tensor_dim(t, 2), f = rank == 4 ? sd_tensor_dim(t, 3) : 1;
             const size_t bytes = (size_t) (w * h * 3 * f);
             if (w < 1 || h < 1 || f < 1 || bytes > rgb_cap || sd_tensor_byte_size(t) < bytes) {
                 set_err(err, err_len, "video %lldx%lld, %lld frames, does not fit", (long long) w, (long long) h,
@@ -368,6 +370,20 @@ extern "C" int32_t sf_image_dgl_run(const char* script, const char* settings, ui
     sd_dgl_ctx_set_progress_callback(ctx, nullptr, nullptr, nullptr);
     sd_dgl_ctx_free(ctx);
     return rc;
+}
+
+extern "C" int32_t sf_image_dgl_check(const char* script, char* err, size_t err_len) {
+    if (!script) {
+        set_err(err, err_len, "bad arguments");
+        return -1;
+    }
+    init_once();
+    clear_log_error();
+    if (sd_dgl_check(script, false) != SD_STATUS_OK) {
+        set_err(err, err_len, "%s", last_error());
+        return -1;
+    }
+    return 0;
 }
 
 extern "C" int32_t sf_image_fd_fallbacks(void) { return sf_fd_path_fallbacks(); }
