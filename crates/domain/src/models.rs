@@ -269,6 +269,17 @@ pub static FILES: &[ModelFile] = &[
         licence: "Apache-2.0",
     },
     ModelFile {
+        id: "taesd",
+        repo: "madebyollin/taesd",
+        revision: "614f76814bbe30edbe2e627ace1c2234c81a2c0e",
+        path: "diffusion_pytorch_model.safetensors",
+        bytes: 9_793_292,
+        sha256: "db169d69145ec4ff064e49d99c95fa05d3eb04ee453de35824a6d0f325513549",
+        // Tiny picture decoder: about 9x faster than the full one on the
+        // 16 motion frames, with nearly the same picture.
+        licence: "MIT",
+    },
+    ModelFile {
         id: "motionlora_zoom_in",
         repo: "guoyww/animatediff",
         revision: "fdfe36afa161e51b3e9c24022b0e368d59e7345e",
@@ -423,10 +434,10 @@ pub static CANDIDATES: &[Candidate] = &[
         id: "animatediff_v2",
         name: "AnimateDiff v2 (motion)",
         kind: CandidateKind::Motion {
-            files: &["animatediff_v2"],
+            files: &["animatediff_v2", "taesd"],
         },
         default_on: false,
-        note: "Moves Realistic Vision pictures: 16 frames at 384x384. Needed by MotionLoRA. Apache-2.0.",
+        note: "Moves Realistic Vision pictures: 16 frames at 384x384, with a tiny fast decoder (MIT). Needed by MotionLoRA. Apache-2.0.",
     },
     Candidate {
         id: "motionlora_zoom_in",
