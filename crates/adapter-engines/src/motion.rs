@@ -47,8 +47,10 @@ pub struct ClipPlan {
     pub steps: u32,
     pub cfg: f32,
     pub seed: i64,
-    /// Decode the pictures in tiles (less memory).
+    /// Decode the pictures in tiles (less memory). Full decoder only.
     pub tiled_decode: bool,
+    /// TAESD: a tiny decoder, much faster than the model's own.
+    pub tiny_decoder: Option<PathBuf>,
 }
 
 /// The frames, one after another, each `width * height * 3` bytes.
@@ -126,10 +128,18 @@ impl ClipPlan {
             s,
             "    text = load_text_encoder({w}, family = \"sd1\", params_backend = \"cpu\")"
         );
-        let _ = writeln!(
-            s,
-            "    vae = load_vae({w}, family = \"sd1\", params_backend = \"cpu\")"
-        );
+        match &self.tiny_decoder {
+            Some(tae) => writeln!(
+                s,
+                "    vae = load_tae({}, family = \"sd1\", decode_only = true)",
+                path_string(tae)
+            ),
+            None => writeln!(
+                s,
+                "    vae = load_vae({w}, family = \"sd1\", params_backend = \"cpu\")"
+            ),
+        }
+        .ok();
         let _ = writeln!(
             s,
             "    base = tensor::zeros(latent_shape(vae, width = {}, height = {}, batch = {}))",
@@ -166,7 +176,7 @@ impl ClipPlan {
             s,
             "    latent = sample(start, sigmas, predict = {guided}, method = \"{method}\", rng = rng)"
         );
-        let tiling = if self.tiled_decode {
+        let tiling = if self.tiled_decode && self.tiny_decoder.is_none() {
             ", tiling = tiling(tile_size_w = 32, tile_size_h = 32)"
         } else {
             ""
@@ -180,22 +190,53 @@ impl ClipPlan {
     }
 }
 
+type DglCheckFn = unsafe extern "C" fn(*const c_char, *mut c_char, usize) -> i32;
+
+/// Checks a DGL script's syntax and types without loading any model.
+pub fn check_script(script: &str) -> Result<()> {
+    let lib = ffi::open(IMAGE_LIBRARY)?;
+    let check: DglCheckFn = ffi::symbol(&lib, b"sf_image_dgl_check\0")?;
+    let s = ffi::c_string("script", script)?;
+    let mut err = err_buffer();
+    // SAFETY: a valid C string and an error buffer of the stated length.
+    let code = unsafe { check(s.as_ptr(), err.as_mut_ptr(), err.len()) };
+    if code != 0 {
+        return Err(EngineError(err_text(&err)));
+    }
+    Ok(())
+}
+
 /// Runs DGL scripts through `libsf_image.so`.
 pub struct DglEngine {
     run: DglRunFn,
     lib: Library,
+    /// More "key=value" context settings (see `sd_dgl_ctx_set`).
+    extra: String,
 }
 
 impl DglEngine {
     pub fn open() -> Result<Self> {
         let lib = ffi::open(IMAGE_LIBRARY)?;
         let run: DglRunFn = ffi::symbol(&lib, b"sf_image_dgl_run\0")?;
-        Ok(Self { run, lib })
+        Ok(Self {
+            run,
+            lib,
+            extra: String::new(),
+        })
     }
 
     /// How picked model files were opened (see [`FdCounts`]).
     pub fn fd_counts(&self) -> FdCounts {
         FdCounts::read(&self.lib, "sf_image")
+    }
+
+    /// Adds context settings, one "key=value" a line.
+    pub fn with_settings(mut self, lines: &str) -> Self {
+        self.extra.push_str(lines);
+        if !self.extra.ends_with('\n') {
+            self.extra.push('\n');
+        }
+        self
     }
 
     /// Makes the clip. `on_progress(stage, done, total)` runs as the work
@@ -206,15 +247,29 @@ impl DglEngine {
         threads: u32,
         on_progress: &mut dyn FnMut(ImageStage, u32, u32) -> bool,
     ) -> Result<Option<Clip>> {
-        let script = ffi::c_string("script", &plan.script())?;
+        let max = (plan.width, plan.height, plan.frames);
+        self.run_script(&plan.script(), max, threads, on_progress)
+    }
+
+    /// Runs any DGL script whose main() returns `{frames = video}`, of at
+    /// most `max` (width, height, frames).
+    pub fn run_script(
+        &self,
+        script: &str,
+        max: (u32, u32, u32),
+        threads: u32,
+        on_progress: &mut dyn FnMut(ImageStage, u32, u32) -> bool,
+    ) -> Result<Option<Clip>> {
+        let script = ffi::c_string("script", script)?;
         let settings = ffi::c_string(
             "settings",
             &format!(
-                "n_threads={}\nenable_mmap=true\nbatched_cfg=false\nlog_execution_time=false\n",
-                threads.max(1)
+                "n_threads={}\nenable_mmap=true\nbatched_cfg=false\nlog_execution_time=false\n{}",
+                threads.max(1),
+                self.extra
             ),
         )?;
-        let cap = (plan.width as usize) * (plan.height as usize) * 3 * (plan.frames as usize);
+        let cap = (max.0 as usize) * (max.1 as usize) * 3 * (max.2 as usize);
         let mut rgb = vec![0u8; cap];
         let (mut w, mut h, mut f) = (0i32, 0i32, 0i32);
         let mut progress = Progress { on_progress };
@@ -272,6 +327,7 @@ mod tests {
             cfg: 8.0,
             seed: 42,
             tiled_decode: true,
+            tiny_decoder: None,
         }
     }
 
@@ -310,5 +366,20 @@ mod tests {
         );
         assert!(!s.contains("neg ="), "{s}");
         assert!(s.contains("predict = pos, method = \"lcm\""), "{s}");
+    }
+
+    #[test]
+    fn tiny_decoder() {
+        let mut p = plan();
+        p.tiny_decoder = Some("/m/taesd.safetensors".into());
+        let s = p.script();
+        assert!(
+            s.contains(
+                "vae = load_tae(\"/m/taesd.safetensors\", family = \"sd1\", decode_only = true)"
+            ),
+            "{s}"
+        );
+        // Tiles are only for the full decoder.
+        assert!(!s.contains("tiling"), "{s}");
     }
 }

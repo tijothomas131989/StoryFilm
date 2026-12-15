@@ -37,23 +37,36 @@ fn main() {
             "photo of a fishing boat on a river in Kerala at sunset, coconut palms, gentle waves, detailed, film grain",
         ),
         negative: env("NEG", "blurry, low quality, deformed, cartoon, text"),
-        width: env("SIZE", "384").parse().unwrap(),
-        height: env("SIZE", "384").parse().unwrap(),
+        width: env("WIDTH", &env("SIZE", "384")).parse().unwrap(),
+        height: env("HEIGHT", &env("SIZE", "384")).parse().unwrap(),
         frames: env("FRAMES", "16").parse().unwrap(),
         steps: env("STEPS", "20").parse().unwrap(),
         cfg: env("CFG", "8").parse().unwrap(),
         seed: 42,
         tiled_decode: env("TILED", "1") == "1",
+        // TAE=path uses the tiny decoder (TAESD).
+        tiny_decoder: std::env::var("TAE").ok().map(Into::into),
     };
-    println!("{}", plan.script());
     let out = env("OUT", "motion-out");
     std::fs::create_dir_all(&out).unwrap();
-    let engine = DglEngine::open().unwrap();
+    let engine = DglEngine::open()
+        .unwrap()
+        .with_settings(&env("EXTRA", "").replace(';', "\n"));
     let t0 = Instant::now();
     let mut last = Instant::now();
     let mut last_stage = None;
-    let r = engine.make(
-        &plan,
+    // EDIT="from~>to;from~>to" changes the script, for experiments.
+    let mut script = plan.script();
+    for pair in env("EDIT", "").split(';').filter(|p| !p.is_empty()) {
+        let (from, to) = pair.split_once("~>").unwrap();
+        assert!(script.contains(from), "{from} not in the script");
+        script = script.replace(from, to);
+    }
+    println!("{script}");
+    let max = (plan.width, plan.height, plan.frames);
+    let r = engine.run_script(
+        &script,
+        max,
         env("THREADS", "4").parse().unwrap(),
         &mut |stage, done, total| {
             if stage == ImageStage::Sampling || Some(stage) != last_stage {

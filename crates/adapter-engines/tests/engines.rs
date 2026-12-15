@@ -182,3 +182,36 @@ fn engines_read_files_through_fd_paths() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The motion test's DGL scripts are valid for the real engine, in every
+/// choice (with and without the camera move and the LCM LoRA). The
+/// engine checks syntax and types without loading any model.
+#[test]
+fn motion_scripts_are_valid_dgl() {
+    use storyfilm_adapter_engines::motion::{ClipPlan, check_script};
+    if !engines_available() {
+        return;
+    }
+    for (camera, lcm) in [(false, false), (true, false), (false, true), (true, true)] {
+        let plan = ClipPlan {
+            weights: "/proc/self/fd/40".into(),
+            motion: "/proc/self/fd/41".into(),
+            camera: camera.then(|| ("/proc/self/fd/42".into(), 1.0)),
+            lcm: lcm.then(|| "/proc/self/fd/43".into()),
+            prompt: "a boat on a \"river\"".into(),
+            negative: "blurry".into(),
+            width: 384,
+            height: 384,
+            frames: 16,
+            steps: if lcm { 6 } else { 20 },
+            cfg: if lcm { 1.0 } else { 7.5 },
+            seed: 42,
+            tiled_decode: false,
+            tiny_decoder: lcm.then(|| "/proc/self/fd/44".into()),
+        };
+        let script = plan.script();
+        check_script(&script).unwrap_or_else(|e| panic!("{e}\n{script}"));
+    }
+    // And a broken script is an error, not a crash.
+    assert!(check_script("fn main() { return nope( }").is_err());
+}
