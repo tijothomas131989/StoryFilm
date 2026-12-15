@@ -11,3 +11,4 @@
 # Engine sources fetched by ci/fetch-native.sh
 native/third_party/
 native/build/
+__pycache__/
