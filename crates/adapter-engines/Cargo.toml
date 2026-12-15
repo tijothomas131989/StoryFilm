@@ -1,0 +1,18 @@
+[package]
+name = "storyfilm-adapter-engines"
+description = "Loads StoryFilm's two native engines (libsf_llm.so for language, libsf_image.so for pictures) at run time."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+storyfilm-domain.workspace = true
+storyfilm-application.workspace = true
+# ISC licence. Opens the engine libraries only when needed, so a missing
+# or broken engine becomes an error message instead of a crash at start.
+libloading = "0.8.9"
+
+[lints]
+workspace = true

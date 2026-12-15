@@ -1,0 +1,127 @@
+// The motion test card (Speed test page): one 2-second AnimateDiff clip.
+// Shows the files with sizes and licences before anything starts, then
+// progress, time, memory and heat, with Stop.
+
+import { AppButton, Bar, Body, Card, Hint, Segmented, Theme, Title } from "theme.slint";
+
+export global Motion {
+    // 0 Fast (LCM, 6 steps; the default), 1 Reference (20 steps).
+    in-out property <int> speed: 0;
+    // 0 Zoom in (camera MotionLoRA; the default), 1 No camera move.
+    in-out property <int> camera: 0;
+    in property <string> files-text: "Reading…";
+    in property <bool> can-start: true;
+    // Another heavy job (a film, painting, the speed test) is running.
+    in property <string> other-busy;
+    in property <bool> running: false;
+    in property <bool> stopping: false;
+    in property <float> progress: -1;
+    in property <string> words;
+    // "Time 12 min · memory 4.1 GB (peak 4.3 GB) · phone normal".
+    in property <string> live;
+    // The last clip, or what went wrong.
+    in property <string> result;
+    in property <bool> has-clip: false;
+    // The app was closed part way through the last test.
+    in property <string> problem;
+
+    callback changed();
+    callback start();
+    callback stop();
+    callback play();
+    callback share();
+    callback copy();
+}
+
+export component MotionCard inherits Card {
+    Title { text: "Motion test (AnimateDiff)"; }
+    Body {
+        text: "Makes one 2-second clip on this phone: 16 frames at 384×384, moved by AnimateDiff v2 from a Realistic Vision picture. It tells us if the phone can make video, and how long it takes.";
+    }
+    Segmented {
+        options: ["Fast (6 steps)", "Reference (20)"];
+        current: Motion.speed;
+        enabled: !Motion.running;
+        selected(i) => {
+            Motion.speed = i;
+            Motion.changed();
+        }
+    }
+    Segmented {
+        options: ["Camera: zoom in", "No camera move"];
+        current: Motion.camera;
+        enabled: !Motion.running;
+        selected(i) => {
+            Motion.camera = i;
+            Motion.changed();
+        }
+    }
+    Hint {
+        text: Motion.speed == 0
+            ? "Fast uses the LCM LoRA: about 7 times less work than Reference."
+            : "Reference: AnimateDiff's own settings (20 steps, guidance 7.5). Slow.";
+        font-size: 12px;
+    }
+    Hint {
+        text: "Files, sizes and licences:\n" + Motion.files-text;
+        font-size: 12px;
+    }
+    if Motion.problem != "": Body {
+        text: Motion.problem;
+        color: Theme.error;
+    }
+    if !Motion.running: AppButton {
+        text: Motion.has-clip ? "Make another clip" : "Make the clip";
+        kind: "filled";
+        enabled: Motion.can-start && Motion.other-busy == "";
+        clicked => {
+            Motion.start();
+        }
+    }
+    if !Motion.running && Motion.other-busy != "": Hint {
+        text: "Wait: " + Motion.other-busy + ".";
+        font-size: 12px;
+    }
+    if Motion.running: VerticalLayout {
+        spacing: 8px;
+        if Motion.progress >= 0: Bar { value: Motion.progress; }
+        Body { text: Motion.words; }
+        Hint { text: Motion.live; font-size: 12px; }
+        AppButton {
+            text: Motion.stopping ? "Stopping…" : "Stop";
+            kind: "outline";
+            enabled: !Motion.stopping;
+            clicked => {
+                Motion.stop();
+            }
+        }
+    }
+    if !Motion.running && Motion.result != "": Hint {
+        text: Motion.result;
+        font-size: 12px;
+    }
+    if Motion.has-clip && !Motion.running: HorizontalLayout {
+        spacing: 8px;
+        AppButton {
+            text: "Play";
+            kind: "filled";
+            clicked => {
+                Motion.play();
+            }
+        }
+        AppButton {
+            text: "Share";
+            kind: "tonal";
+            clicked => {
+                Motion.share();
+            }
+        }
+    }
+    if !Motion.running && (Motion.result != "" || Motion.problem != ""): AppButton {
+        text: "Copy results";
+        kind: "outline";
+        clicked => {
+            Motion.copy();
+        }
+    }
+}

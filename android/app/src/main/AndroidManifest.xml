@@ -1,6 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No INTERNET permission: StoryFilm works offline. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Only to download models, voices and fonts (Downloader.kt, Hugging
+         Face hosts only). Stories never leave the phone. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Film making goes on when you leave the app (RenderService.kt):
+         a foreground service with a progress notification, and a wake
+         lock that keeps the processor (never the screen) awake. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:name=".StoryFilmApp"
@@ -33,6 +45,26 @@
                 android:name="android.app.lib_name"
                 android:value="storyfilm" />
         </activity>
+
+        <!-- Plays a finished film. -->
+        <activity
+            android:name=".PlayerActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+
+        <!-- Keeps the app alive while a film is made. -->
+        <service
+            android:name=".RenderService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|mediaProcessing" />
+
+        <!-- Lets the app you pick in Share read the one film you shared. -->
+        <provider
+            android:name=".FilmFiles$Provider"
+            android:authorities="app.storyfilm.films"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
         <!-- Crash screen with a Copy button. Own process, so it still works
              when the main process has crashed. -->

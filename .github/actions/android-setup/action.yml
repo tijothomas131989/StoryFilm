@@ -58,6 +58,16 @@ runs:
         echo "ANDROID_JAR=$ANDROID_HOME/platforms/android-36/android.jar" >> "$GITHUB_ENV"
         echo "ANDROID_BUILD_TOOLS_VERSION=36.0.0" >> "$GITHUB_ENV"
 
+    - name: Ninja (for the engine build)
+      shell: bash
+      run: command -v ninja || (sudo apt-get update -q && sudo apt-get install -y -q ninja-build)
+
+    # Engines take minutes to build; rebuild only when their code changes.
+    - uses: actions/cache@v4
+      with:
+        path: native/build/*-out
+        key: engines-${{ inputs.cache-key }}-ndk30.0.16248370-${{ hashFiles('native/**', 'ci/build-native.sh', 'ci/fetch-native.sh') }}
+
     - name: Install cargo-ndk
       shell: bash
       run: |
@@ -95,3 +105,4 @@ runs:
           echo "::notice::No STORYFILM_DEBUG_KEYSTORE secret yet. Made a temporary debug key."
         fi
         keytool -list -v -keystore "$KS" -storepass android | grep -m1 "SHA256:"
+        echo "STORYFILM_KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"

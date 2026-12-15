@@ -1,172 +1,270 @@
-// StoryFilm, first screen: runs the fake film workflow and shows each step.
+// StoryFilm's screen: a top bar, the page, and bottom navigation between
+// "Make a film" (film.slint), "Models" (models.slint) and the speed test. Shared pieces and colours
+// are in theme.slint.
 
-import { Button, ComboBox, ScrollView, AboutSlint } from "std-widgets.slint";
+import { AboutSlint } from "std-widgets.slint";
+import { Film, FilmPage, ShotRow } from "film.slint";
+import { ModelItem, Models, ModelsPage } from "models.slint";
+import { Motion, MotionCard } from "motion.slint";
+import { AppButton, Bar, Body, Card, Hint, NavBar, Page, Theme, Title, TopBar } from "theme.slint";
 
-// state: 0 waiting, 1 running, 2 done, 3 saved earlier, 4 failed, 5 stopped
-export struct StepRow {
-    label: string,
-    state: int,
-    detail: string,
+export { Film, ShotRow, ModelItem, Models, Motion }
+
+export struct ModelRow {
+    id: string,
+    name: string,
+    note: string,
+    size: string,
+    checked: bool,
 }
 
-component StepCard inherits Rectangle {
-    in property <StepRow> item;
-    border-radius: 10px;
-    background: item.state == 1 ? #24346f : #18214a;
+export struct DirectorItem {
+    title: string,
+    summary: string,
+    script: string,
+}
 
+export struct PictureItem {
+    title: string,
+    caption: string,
+    picture: image,
+}
+
+component ModelCheck inherits Rectangle {
+    in property <ModelRow> item;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    border-radius: 16px;
+    background: item.checked ? Theme.surface-high : Theme.surface;
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.toggled(!root.item.checked);
+        }
+    }
     HorizontalLayout {
-        padding: 10px;
-        spacing: 12px;
-
+        padding: 14px;
+        spacing: 14px;
         VerticalLayout {
             alignment: center;
             Rectangle {
-                width: 14px;
-                height: 14px;
-                border-radius: 7px;
-                background: item.state == 1 ? #ffd24a
-                    : item.state == 2 ? #4cd97b
-                    : item.state == 3 ? #5fa8ff
-                    : item.state == 4 ? #ff5a5a
-                    : item.state == 5 ? #ff9f43
-                    : #55608a;
+                width: 22px;
+                height: 22px;
+                border-radius: 6px;
+                border-width: 2px;
+                border-color: root.enabled ? Theme.primary : Theme.outline;
+                background: root.item.checked ? (root.enabled ? Theme.primary : Theme.outline) : transparent;
+                Path {
+                    width: 16px;
+                    height: 16px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: "M5 12.5 L10 17.5 L19.5 7";
+                    stroke: root.item.checked ? Theme.on-primary : transparent;
+                    stroke-width: 3px;
+                    fill: transparent;
+                }
             }
         }
-
         VerticalLayout {
-            spacing: 2px;
+            spacing: 4px;
+            horizontal-stretch: 1;
             Text {
-                text: item.label;
-                color: #ffffff;
+                text: root.item.name;
+                color: Theme.text;
                 font-size: 15px;
                 font-weight: 600;
+                wrap: word-wrap;
             }
             Text {
-                text: item.detail;
-                color: #b8c0e0;
+                text: root.item.size;
+                color: Theme.primary;
                 font-size: 13px;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.item.note;
+                color: Theme.text-dim;
+                font-size: 12px;
                 wrap: word-wrap;
             }
         }
     }
 }
 
+component DirectorCard inherits Card {
+    in property <DirectorItem> item;
+    in-out property <bool> open: false;
+    Title { text: root.item.title; }
+    Body { text: root.item.summary; }
+    if root.item.script != "": AppButton {
+        text: root.open ? "Hide shot script" : "Show shot script";
+        kind: "outline";
+        clicked => {
+            root.open = !root.open;
+        }
+    }
+    if root.open: Body {
+        text: root.item.script;
+    }
+}
+
+component PictureCard inherits Card {
+    in property <PictureItem> item;
+    Title { text: root.item.title; }
+    Image {
+        source: root.item.picture;
+        image-fit: contain;
+        height: self.width * 448 / 768;
+    }
+    Hint {
+        text: root.item.caption;
+        font-size: 12px;
+    }
+}
+
 export component MainWindow inherits Window {
     title: "StoryFilm";
-    background: #0d1430;
+    background: Theme.background;
     preferred-width: 400px;
     preferred-height: 800px;
 
-    in property <[StepRow]> steps;
-    in property <string> status: "Ready.";
-    in property <bool> running: false;
-    in property <string> sample-text;
-    in property <bool> has-storyboard: false;
-    in property <image> storyboard;
-    in-out property <int> language-index: 0;
+    // 0 make a film, 1 speed test, 2 models
+    in-out property <int> page: 0;
 
-    callback run-clicked();
-    callback stop-clicked();
-    callback reset-clicked();
-    callback language-changed(int);
+    in property <string> device-text: "Reading the phone…";
+    in property <[ModelRow]> models;
+    in property <string> plan-text;
+    in property <bool> plan-ok: true;
+    in property <bool> speed-running: false;
+    in property <string> speed-status: "Tick the models to test, then press Run.";
+    in property <float> speed-progress: -1;
+    in property <string> speed-detail;
+    // The running model: step, elapsed time, speed, last progress.
+    in property <string> speed-live;
+    in property <string> results-text;
+    in property <[DirectorItem]> directors;
+    in property <[PictureItem]> pictures;
+
+    callback model-toggled(string, bool);
+    callback speed-run-clicked();
+    callback speed-stop-clicked();
+    callback speed-copy-clicked();
+    callback speed-reset-clicked();
 
     VerticalLayout {
-        padding-top: root.safe-area-insets.top + 12px;
-        padding-bottom: root.safe-area-insets.bottom + 8px;
-        padding-left: root.safe-area-insets.left + 14px;
-        padding-right: root.safe-area-insets.right + 14px;
-        spacing: 10px;
+        padding-left: root.safe-area-insets.left;
+        padding-right: root.safe-area-insets.right;
 
-        Text {
-            text: "StoryFilm";
-            color: #ffd24a;
-            font-size: 26px;
-            font-weight: 800;
-        }
-        Text {
-            text: "Test run with fake models. No AI yet.";
-            color: #b8c0e0;
-            font-size: 13px;
+        TopBar {
+            title: root.page == 0 ? "Make a film" : root.page == 2 ? "Models" : "Speed test";
+            inset: root.safe-area-insets.top;
         }
 
-        ComboBox {
-            model: ["Malayalam", "Hindi", "English"];
-            current-index <=> root.language-index;
-            enabled: !root.running;
-            selected => {
-                root.language-changed(self.current-index);
-            }
+        if root.page == 0: FilmPage {
+            vertical-stretch: 1;
         }
 
-        HorizontalLayout {
-            spacing: 8px;
-            Button {
-                text: root.running ? "Running…" : "Run";
-                primary: true;
-                enabled: !root.running;
-                clicked => {
-                    root.run-clicked();
-                }
-            }
-            Button {
-                text: "Stop";
-                enabled: root.running;
-                clicked => {
-                    root.stop-clicked();
-                }
-            }
-            Button {
-                text: "Start over";
-                enabled: !root.running;
-                clicked => {
-                    root.reset-clicked();
-                }
-            }
+        if root.page == 2: ModelsPage {
+            vertical-stretch: 1;
         }
 
-        Text {
-            text: root.status;
-            color: #ffffff;
-            font-size: 14px;
-            wrap: word-wrap;
-        }
-
-        ScrollView {
+        if root.page == 1: Page {
             vertical-stretch: 1;
 
-            VerticalLayout {
-                spacing: 6px;
-                padding-bottom: 12px;
+            Card {
+                Title { text: "This phone"; }
+                Body { text: root.device-text; }
+            }
 
-                for row in root.steps: StepCard {
-                    item: row;
+            Title { text: "Models to test, in this order"; }
+            Hint { text: "Each model is downloaded once (only from Hugging Face). Your stories never leave the phone."; }
+            for m in root.models: ModelCheck {
+                item: m;
+                enabled: !root.speed-running;
+                toggled(on) => {
+                    root.model-toggled(m.id, on);
                 }
+            }
+            Body {
+                text: root.plan-text;
+                color: root.plan-ok ? Theme.text : Theme.error;
+                font-weight: 600;
+            }
 
-                if root.has-storyboard: Text {
-                    text: "Storyboard (middle frame of each shot)";
-                    color: #ffd24a;
-                    font-size: 14px;
+            AppButton {
+                text: root.speed-running ? "Running…" : "Run";
+                kind: "filled";
+                enabled: !root.speed-running && root.plan-ok;
+                clicked => {
+                    root.speed-run-clicked();
                 }
-                if root.has-storyboard: Image {
-                    source: root.storyboard;
-                    image-fit: contain;
-                    height: self.width * 192 / 496;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                AppButton {
+                    text: "Stop";
+                    kind: "outline";
+                    enabled: root.speed-running;
+                    clicked => {
+                        root.speed-stop-clicked();
+                    }
                 }
+                AppButton {
+                    text: "Copy results";
+                    kind: "outline";
+                    enabled: root.results-text != "";
+                    clicked => {
+                        root.speed-copy-clicked();
+                    }
+                }
+            }
 
-                Text {
-                    text: "Sample story";
-                    color: #ffd24a;
-                    font-size: 14px;
-                }
-                Text {
-                    text: root.sample-text;
-                    color: #dfe4ff;
-                    font-size: 14px;
-                    wrap: word-wrap;
-                }
+            Body { text: root.speed-status; }
+            if root.speed-running && root.speed-progress >= 0: Bar { value: root.speed-progress; }
+            if root.speed-detail != "": Hint { text: root.speed-detail; }
+            if root.speed-live != "": Card {
+                tint: Theme.surface-high;
+                Title { text: "Running now"; }
+                Body { text: root.speed-live; }
+            }
 
+            if root.directors.length > 0: Title { text: "Shot scripts (Malayalam sample story)"; }
+            for d in root.directors: DirectorCard {
+                item: d;
+            }
+            if root.pictures.length > 0: Title { text: "Pictures"; }
+            for p in root.pictures: PictureCard {
+                item: p;
+            }
+            if root.results-text != "": Card {
+                Title { text: "Results"; }
+                Hint { text: "Copy results copies this, and Running now."; }
+                Body {
+                    text: root.results-text;
+                    font-size: 12px;
+                }
+            }
+            AppButton {
+                text: "Start over (keeps downloads)";
+                kind: "text";
+                enabled: !root.speed-running && root.results-text != "";
+                clicked => {
+                    root.speed-reset-clicked();
+                }
+            }
+
+            MotionCard { }
+
+            HorizontalLayout {
+                alignment: center;
                 AboutSlint { }
             }
+        }
+
+        NavBar {
+            page <=> root.page;
+            inset: root.safe-area-insets.bottom;
         }
     }
 }

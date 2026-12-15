@@ -33,8 +33,8 @@ jobs:
           rustup toolchain install
           rustc --version
 
-      - name: System libraries for the host build (fonts for screenshots)
-        run: sudo apt-get update -q && sudo apt-get install -y -q libfontconfig1-dev
+      - name: System libraries for the host build (fonts, Ninja for the engines)
+        run: sudo apt-get update -q && sudo apt-get install -y -q libfontconfig1-dev ninja-build
 
       - uses: actions/cache@v4
         with:
@@ -44,6 +44,32 @@ jobs:
             target
           key: host-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: host-${{ runner.os }}-
+
+      - uses: actions/cache@v4
+        with:
+          path: native/build/host-out
+          key: engines-host-${{ runner.os }}-${{ hashFiles('native/**', 'ci/build-native.sh', 'ci/fetch-native.sh') }}
+
+      - name: Build the engines for this machine (llama.cpp, stable-diffusion.cpp)
+        run: |
+          if [ -f native/build/host-out/libsf_llm.so ] && [ -f native/build/host-out/libsf_image.so ]; then
+            echo "Engines from cache."
+          else
+            ci/build-native.sh host native/build/host-out
+          fi
+
+      - name: Tiny test model (1 MB, pinned, SHA-256 checked)
+        run: |
+          mkdir -p "$RUNNER_TEMP/models"
+          M="$RUNNER_TEMP/models/stories260K.gguf"
+          curl -sSfL --retry 3 -o "$M" \
+            https://huggingface.co/ggml-org/models/resolve/499bc8821c6b12b4e53c5bffcb21ec206f212d81/tinyllamas/stories260K.gguf
+          echo "270cba1bd5109f42d03350f60406024560464db173c0e387d91f0426d3bd256d  $M" | sha256sum -c -
+          echo "STORYFILM_TEST_LLM=$M" >> "$GITHUB_ENV"
+          echo "STORYFILM_NATIVE_DIR=$GITHUB_WORKSPACE/native/build/host-out" >> "$GITHUB_ENV"
+
+      - name: Network rule (stories never leave the phone)
+        run: python3 ci/check-network-rule.py
 
       - name: Format check
         run: cargo fmt --all -- --check

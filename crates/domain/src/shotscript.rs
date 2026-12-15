@@ -11,7 +11,7 @@
 //!   {"shot": 1, "scene": 1, "set": "village_road", "time": "evening",
 //!    "weather": "rain",
 //!    "cast": [{"id": "ammu", "pose": "walk", "from": "left", "mood": "worried"}],
-//!    "camera": {"move": "slow_push", "framing": "wide"},
+//!    "camera": {"move": "slow_push", "framing": "wide"}, "seconds": 4.5,
 //!    "line": {"speaker": "narrator", "lang": "ml", "text": "…"}}
 //! ]}
 //! ```
@@ -33,6 +33,11 @@ pub const MAX_CAST_PER_SHOT: usize = 4;
 pub const MAX_LINE_CHARS: usize = 280;
 /// Speaker id for the storyteller's voice.
 pub const NARRATOR: &str = "narrator";
+/// Shortest and longest shot the director may ask for ("seconds").
+pub const MIN_SHOT_SECONDS: f64 = 1.5;
+pub const MAX_SHOT_SECONDS: f64 = 12.0;
+/// Shot length when the script gives none.
+pub const DEFAULT_SHOT_MS: u32 = 4_000;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -55,9 +60,50 @@ pub struct Shot {
     #[serde(default)]
     pub cast: Vec<CastInShot>,
     pub camera: ShotCamera,
+    /// How long the shot lasts, in milliseconds; "seconds" in the JSON
+    /// (like 4.5). Narration may make a shot longer, never shorter. None:
+    /// [`DEFAULT_SHOT_MS`].
+    #[serde(
+        default,
+        rename = "seconds",
+        with = "seconds_field",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub duration_ms: Option<u32>,
     /// What is said over this shot. A shot without a line is silent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<Line>,
+}
+
+impl Shot {
+    /// How long the shot lasts by the script (before narration).
+    pub fn script_ms(&self) -> u32 {
+        self.duration_ms.unwrap_or(DEFAULT_SHOT_MS)
+    }
+}
+
+/// "seconds": 4.5 in the JSON, 4500 milliseconds in Rust.
+mod seconds_field {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(ms: &Option<u32>, s: S) -> Result<S::Ok, S::Error> {
+        match ms {
+            Some(ms) => s.serialize_f64(f64::from(*ms) / 1000.0),
+            None => s.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u32>, D::Error> {
+        let Some(secs) = Option::<f64>::deserialize(d)? else {
+            return Ok(None);
+        };
+        if !secs.is_finite() || !(0.0..=3600.0).contains(&secs) {
+            return Err(serde::de::Error::custom(
+                "seconds must be a number like 4.5",
+            ));
+        }
+        Ok(Some((secs * 1000.0).round() as u32))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +123,70 @@ pub struct ShotCamera {
     #[serde(rename = "move")]
     pub movement: CameraMove,
     pub framing: Framing,
+    /// The part of the picture that must stay in view the whole shot
+    /// (faces). None: aim at the middle (a little higher on tall pictures).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<Focus>,
+}
+
+/// A box in the picture, in thousandths of its width and height (0 to
+/// 1000), left < right and top < bottom.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Focus {
+    pub left: u16,
+    pub top: u16,
+    pub right: u16,
+    pub bottom: u16,
+}
+
+impl Focus {
+    /// The box to keep for these faces (each `[left, top, right, bottom]`,
+    /// 0 to 1 of the picture): all of them, with room for hair above and
+    /// a little of the neck below, as a cameraman would frame them. None
+    /// when there are no usable faces.
+    pub fn around_faces(faces: &[[f32; 4]]) -> Option<Self> {
+        let mut out: Option<[f32; 4]> = None;
+        for f in faces {
+            let [l, t, r, b] = *f;
+            if !(l.is_finite() && t.is_finite() && r.is_finite() && b.is_finite())
+                || r <= l
+                || b <= t
+            {
+                continue;
+            }
+            let (w, h) = (r - l, b - t);
+            let face = [l - 0.2 * w, t - 0.5 * h, r + 0.2 * w, b + 0.3 * h];
+            out = Some(match out {
+                None => face,
+                Some(o) => [
+                    o[0].min(face[0]),
+                    o[1].min(face[1]),
+                    o[2].max(face[2]),
+                    o[3].max(face[3]),
+                ],
+            });
+        }
+        let [l, t, r, b] = out?;
+        let k = |v: f32| (v.clamp(0.0, 1.0) * 1000.0).round() as u16;
+        let focus = Self {
+            left: k(l),
+            top: k(t),
+            right: k(r),
+            bottom: k(b),
+        };
+        (focus.right > focus.left && focus.bottom > focus.top).then_some(focus)
+    }
+
+    /// `[left, top, right, bottom]`, 0 to 1.
+    pub fn unit(&self) -> [f32; 4] {
+        [
+            f32::from(self.left) / 1000.0,
+            f32::from(self.top) / 1000.0,
+            f32::from(self.right) / 1000.0,
+            f32::from(self.bottom) / 1000.0,
+        ]
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -309,6 +419,16 @@ impl ShotScript {
                     ));
                 }
             }
+            if let Some(ms) = shot.duration_ms {
+                let secs = f64::from(ms) / 1000.0;
+                if !(MIN_SHOT_SECONDS..=MAX_SHOT_SECONDS).contains(&secs) {
+                    issues.push(Issue::in_shot(
+                        n,
+                        "seconds",
+                        format!("must be {MIN_SHOT_SECONDS} to {MAX_SHOT_SECONDS} (now {secs})"),
+                    ));
+                }
+            }
             if let Some(line) = &shot.line {
                 if line.speaker != NARRATOR && ctx.bible.character(&line.speaker).is_none() {
                     issues.push(Issue::in_shot(
@@ -349,6 +469,31 @@ impl ShotScript {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn focus_keeps_every_face_with_room_for_hair() {
+        // One face in the top part of a tall photo.
+        let f = Focus::around_faces(&[[0.4, 0.2, 0.6, 0.35]]).unwrap();
+        assert_eq!(
+            (f.left, f.top, f.right, f.bottom),
+            (360, 125, 640, 395),
+            "hair above, neck below, a little at the sides"
+        );
+        // Two faces: one box around both. Edges stay inside the picture.
+        let f = Focus::around_faces(&[[0.0, 0.02, 0.1, 0.12], [0.8, 0.5, 0.95, 0.65]]).unwrap();
+        assert_eq!((f.left, f.top, f.right, f.bottom), (0, 0, 980, 695));
+        // Nothing usable: no focus.
+        assert_eq!(Focus::around_faces(&[]), None);
+        assert_eq!(
+            Focus::around_faces(&[[0.5, 0.5, 0.4, 0.6], [f32::NAN, 0.0, 1.0, 1.0]]),
+            None
+        );
+        // Old scripts without "focus" still read; it is not written when None.
+        let cam: ShotCamera =
+            serde_json::from_str(r#"{"move": "still", "framing": "wide"}"#).unwrap();
+        assert_eq!(cam.focus, None);
+        assert!(!serde_json::to_string(&cam).unwrap().contains("focus"));
+    }
     use crate::{Character, SetDef};
 
     fn bible() -> StoryBible {
@@ -384,7 +529,7 @@ mod tests {
     const GOOD: &str = r#"{"version": 1, "shots": [
       {"shot": 1, "scene": 1, "set": "village_road", "time": "evening", "weather": "rain",
        "cast": [{"id": "ammu", "pose": "walk", "from": "left", "mood": "worried"}],
-       "camera": {"move": "slow_push", "framing": "wide"},
+       "camera": {"move": "slow_push", "framing": "wide"}, "seconds": 4.5,
        "line": {"speaker": "narrator", "lang": "ml", "text": "മഴ പെയ്യുന്നുണ്ടായിരുന്നു."}},
       {"shot": 2, "scene": 2, "set": "village_road", "time": "night", "weather": "clear",
        "camera": {"move": "still", "framing": "close"}}
@@ -405,6 +550,25 @@ mod tests {
         assert_eq!(s.shots[0].cast[0].from, StagePosition::Left);
         assert!(s.shots[1].cast.is_empty());
         assert!(s.shots[1].line.is_none());
+        // Shot length: 4.5 s from the script, the default without one.
+        assert_eq!(s.shots[0].duration_ms, Some(4500));
+        assert_eq!(s.shots[0].script_ms(), 4500);
+        assert_eq!(s.shots[1].script_ms(), DEFAULT_SHOT_MS);
+        assert!(s.to_json_pretty().contains("\"seconds\": 4.5"));
+    }
+
+    #[test]
+    fn shot_length_must_be_sensible() {
+        let b = bible();
+        let e =
+            ShotScript::parse(&with("\"seconds\": 4.5", "\"seconds\": 30"), &ctx(&b)).unwrap_err();
+        assert!(e.to_string().contains("seconds: must be 1.5 to 12"), "{e}");
+        let e =
+            ShotScript::parse(&with("\"seconds\": 4.5", "\"seconds\": -2"), &ctx(&b)).unwrap_err();
+        assert!(e.to_string().contains("seconds must be a number"), "{e}");
+        let e = ShotScript::parse(&with("\"seconds\": 4.5", "\"seconds\": \"long\""), &ctx(&b))
+            .unwrap_err();
+        assert!(e.to_string().contains("shots[0].seconds"), "{e}");
     }
 
     #[test]

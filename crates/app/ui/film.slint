@@ -1,0 +1,396 @@
+// StoryFilm, "Make a film" page: pick pictures, choose how each one
+// moves and looks, add captions, and make a 720p film.
+
+import { AboutSlint, ComboBox, LineEdit, TextEdit } from "std-widgets.slint";
+import { AppButton, Bar, Body, Card, Hint, IconButton, Label, Page, Segmented, Theme, Title } from "theme.slint";
+
+export struct ShotRow {
+    picture: image,
+    // Indexes into Film.cameras, Film.weathers, Film.times, Film.lengths.
+    camera: int,
+    weather: int,
+    time: int,
+    length: int,
+    caption: string,
+}
+
+export global Film {
+    out property <[string]> cameras: ["Still", "Slow push in", "Slow pull out", "Pan left", "Pan right", "Tilt up", "Tilt down", "Drift"];
+    out property <[string]> weathers: ["Clear", "Cloudy", "Rain", "Storm", "Fog", "Wind"];
+    out property <[string]> times: ["Dawn", "Morning", "Noon", "Afternoon", "Evening", "Night"];
+    out property <[string]> lengths: ["2 s", "3 s", "4 s", "5 s", "6 s", "8 s", "10 s", "12 s"];
+    out property <[string]> languages: ["Malayalam", "Hindi", "English"];
+
+    in property <[ShotRow]> shots;
+    in-out property <int> language: 0;
+    in property <bool> running: false;
+    in property <bool> stopping: false;
+    in property <bool> picking: false;
+    in property <string> status: "Add 3 to 6 pictures, choose how each one moves, then press Make film.";
+    in property <string> progress-words;
+    in property <float> progress: -1;
+    in property <string> total-words;
+    in property <bool> has-film: false;
+    in property <string> film-facts;
+    in property <string> results-text;
+    in property <bool> speedtest-pictures: false;
+
+    // Paint from a description.
+    in-out property <string> description;
+    in property <bool> painting: false;
+    in property <bool> paint-stopping: false;
+    in property <string> paint-note: "Type a scene in English. Realistic Vision paints it on this phone, 16:9. (Approved for testing only.)";
+    in property <string> paint-words;
+    in property <float> paint-progress: -1;
+    in property <bool> has-painted: false;
+    in property <image> painted;
+    in property <string> painted-facts;
+    in property <bool> painted-added: false;
+    // 0 Draft (smaller, about twice as fast; the default), 1 Full.
+    in-out property <int> paint-quality: 0;
+
+    callback add-gallery();
+    callback add-speedtest();
+    callback add-test();
+    callback remove(int);
+    callback move-up(int);
+    // shot index, what (0 camera, 1 weather, 2 time, 3 length), new index
+    callback changed(int, int, int);
+    callback caption-edited(int, string);
+    callback language-changed(int);
+    callback make();
+    callback stop();
+    callback play();
+    callback share();
+    callback save();
+    callback copy();
+    callback clear();
+    callback paint(string);
+    callback paint-stop();
+    callback add-painted();
+}
+
+// One choice: a small label over a drop-down list.
+component Choice inherits VerticalLayout {
+    in property <string> label;
+    in property <[string]> model;
+    in property <int> current;
+    in property <bool> enabled;
+    callback selected(int);
+    horizontal-stretch: 1;
+    // The same for every choice, so two side by side split evenly.
+    preferred-width: 100px;
+    spacing: 4px;
+    Label { text: root.label; }
+    ComboBox {
+        // Shrinks with the screen; two side by side fit a small phone.
+        min-width: 0px;
+        preferred-width: 100px;
+        horizontal-stretch: 1;
+        model: root.model;
+        current-index: root.current;
+        enabled: root.enabled;
+        selected => {
+            root.selected(self.current-index);
+        }
+    }
+}
+
+component ShotCard inherits Card {
+    in property <ShotRow> item;
+    in property <int> index;
+    in property <bool> editable;
+
+    Image {
+        source: root.item.picture;
+        height: self.width * 9 / 16;
+        image-fit: cover;
+    }
+    HorizontalLayout {
+        spacing: 4px;
+        Title {
+            text: "Picture " + (root.index + 1);
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            wrap: no-wrap;
+        }
+        // Move up: an arrow.
+        IconButton {
+            icon: "M12 19 L12 5 M6 11 L12 5 L18 11";
+            enabled: root.editable && root.index > 0;
+            clicked => {
+                Film.move-up(root.index);
+            }
+        }
+        // Remove: a bin.
+        IconButton {
+            icon: "M4 7 L20 7 M9 7 L9 4 L15 4 L15 7 M6 7 L7 20 L17 20 L18 7 M10 11 L10 16 M14 11 L14 16";
+            enabled: root.editable;
+            clicked => {
+                Film.remove(root.index);
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        Choice {
+            label: "Camera";
+            model: Film.cameras;
+            current: root.item.camera;
+            enabled: root.editable;
+            selected(i) => {
+                Film.changed(root.index, 0, i);
+            }
+        }
+        Choice {
+            label: "Length";
+            model: Film.lengths;
+            current: root.item.length;
+            enabled: root.editable;
+            selected(i) => {
+                Film.changed(root.index, 3, i);
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        Choice {
+            label: "Weather";
+            model: Film.weathers;
+            current: root.item.weather;
+            enabled: root.editable;
+            selected(i) => {
+                Film.changed(root.index, 1, i);
+            }
+        }
+        Choice {
+            label: "Light";
+            model: Film.times;
+            current: root.item.time;
+            enabled: root.editable;
+            selected(i) => {
+                Film.changed(root.index, 2, i);
+            }
+        }
+    }
+    LineEdit {
+        text: root.item.caption;
+        placeholder-text: "Caption (optional)";
+        enabled: root.editable;
+        edited(text) => {
+            Film.caption-edited(root.index, text);
+        }
+    }
+}
+
+component PaintCard inherits Card {
+    Title { text: "Paint from a description"; }
+    Hint { text: Film.paint-note; }
+    TextEdit {
+        text <=> Film.description;
+        placeholder-text: "Example: an old tea shop by a village road in Kerala, morning, people waiting for the bus";
+        wrap: word-wrap;
+        enabled: !Film.painting;
+        min-height: 96px;
+    }
+    Segmented {
+        options: ["Draft", "Full"];
+        current: Film.paint-quality;
+        enabled: !Film.painting;
+        selected(i) => {
+            Film.paint-quality = i;
+        }
+    }
+    Hint {
+        text: Film.paint-quality == 0
+            ? "Draft: a smaller picture, about twice as fast. Good for trying ideas."
+            : "Full: a sharper picture, about twice as long.";
+        font-size: 12px;
+    }
+    if !Film.painting: AppButton {
+        text: Film.has-painted ? "Paint again" : "Paint";
+        kind: Film.has-painted && !Film.painted-added ? "tonal" : "filled";
+        enabled: !Film.running;
+        clicked => {
+            Film.paint(Film.description);
+        }
+    }
+    if Film.painting: VerticalLayout {
+        spacing: 8px;
+        if Film.paint-progress >= 0: Bar { value: Film.paint-progress; }
+        Hint { text: Film.paint-words; }
+        AppButton {
+            text: Film.paint-stopping ? "Stopping…" : "Stop";
+            kind: "outline";
+            enabled: !Film.paint-stopping;
+            clicked => {
+                Film.paint-stop();
+            }
+        }
+    }
+    if Film.has-painted: Image {
+        source: Film.painted;
+        height: self.width * 9 / 16;
+        image-fit: contain;
+    }
+    if Film.has-painted: Hint {
+        text: Film.painted-facts;
+        font-size: 12px;
+    }
+    if Film.has-painted && !Film.painting: AppButton {
+        text: Film.painted-added ? "Added to the film" : "Add to film";
+        kind: "filled";
+        enabled: !Film.painted-added && !Film.running && Film.shots.length < 12;
+        clicked => {
+            Film.add-painted();
+        }
+    }
+}
+
+export component FilmPage inherits Page {
+    Hint { text: "Make a film from your pictures. Everything stays on this phone."; }
+
+    Card {
+        Title { text: "Pictures"; }
+        AppButton {
+            text: Film.picking ? "Opening…" : "Add from gallery";
+            kind: Film.shots.length == 0 ? "filled" : "tonal";
+            enabled: !Film.running && !Film.picking && Film.shots.length < 12;
+            clicked => {
+                Film.add-gallery();
+            }
+        }
+        if Film.speedtest-pictures: AppButton {
+            text: "Add speed test pictures";
+            enabled: !Film.running && Film.shots.length < 12;
+            clicked => {
+                Film.add-speedtest();
+            }
+        }
+        if Film.shots.length == 0: AppButton {
+            text: "Try with 3 test pictures";
+            kind: "outline";
+            enabled: !Film.running;
+            clicked => {
+                Film.add-test();
+            }
+        }
+    }
+
+    PaintCard { }
+
+    if Film.shots.length > 0: Card {
+        HorizontalLayout {
+            Title {
+                text: "Your film";
+                horizontal-stretch: 1;
+            }
+            Hint {
+                text: Film.total-words;
+                vertical-alignment: center;
+                horizontal-alignment: right;
+            }
+        }
+        Choice {
+            label: "Caption language";
+            model: Film.languages;
+            current: Film.language;
+            enabled: !Film.running;
+            selected(i) => {
+                Film.language = i;
+                Film.language-changed(i);
+            }
+        }
+    }
+
+    for shot[i] in Film.shots: ShotCard {
+        item: shot;
+        index: i;
+        editable: !Film.running;
+    }
+
+    if Film.shots.length > 0: VerticalLayout {
+        spacing: 8px;
+        AppButton {
+            text: Film.running ? "Making…" : "Make film";
+            kind: "filled";
+            enabled: !Film.running && !Film.painting;
+            clicked => {
+                Film.make();
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            AppButton {
+                text: Film.stopping ? "Stopping…" : "Stop";
+                kind: "outline";
+                enabled: Film.running && !Film.stopping;
+                clicked => {
+                    Film.stop();
+                }
+            }
+            AppButton {
+                text: "Clear";
+                kind: "outline";
+                enabled: !Film.running;
+                clicked => {
+                    Film.clear();
+                }
+            }
+        }
+    }
+
+    Body { text: Film.status; }
+    if Film.running && Film.progress >= 0: Bar { value: Film.progress; }
+    if Film.running && Film.progress-words != "": Hint { text: Film.progress-words; }
+
+    if Film.has-film: Card {
+        tint: Theme.surface-high;
+        Title { text: "Your film is ready"; }
+        Body { text: Film.film-facts; }
+        AppButton {
+            text: "Play";
+            kind: "filled";
+            clicked => {
+                Film.play();
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            AppButton {
+                text: "Share";
+                kind: "outline";
+                clicked => {
+                    Film.share();
+                }
+            }
+            AppButton {
+                text: "Save";
+                kind: "outline";
+                clicked => {
+                    Film.save();
+                }
+            }
+        }
+    }
+
+    if Film.results-text != "": Card {
+        Title { text: "Results"; }
+        Hint {
+            text: Film.results-text;
+            font-size: 12px;
+        }
+        AppButton {
+            text: "Copy results";
+            kind: "outline";
+            clicked => {
+                Film.copy();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        AboutSlint { }
+    }
+}

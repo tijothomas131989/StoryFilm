@@ -13,10 +13,10 @@ android {
 
     defaultConfig {
         applicationId = "app.storyfilm"
-        minSdk = 26
+        minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 3
+        versionName = "0.3.0"
         // arm64-v8a for phones. CI's emulator test passes
         // -PstoryfilmAbis=x86_64 to build for the x86_64 emulator.
         val abis = (project.findProperty("storyfilmAbis") as String?)
@@ -26,9 +26,27 @@ android {
         }
     }
 
+    // Sign with the permanent debug key (secret STORYFILM_DEBUG_KEYSTORE),
+    // so every APK installs over the last one. CI sets the path; without it
+    // Gradle's own debug key is used.
+    signingConfigs {
+        getByName("debug") {
+            val keystore = System.getenv("STORYFILM_KEYSTORE_FILE")
+            if (keystore != null && file(keystore).exists()) {
+                storeFile = file(keystore)
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
         debug {
-            isMinifyEnabled = false
+            // Shrinks the Kotlin code from 2.4 MB (see proguard-rules.pro).
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

@@ -5,6 +5,7 @@
 //! A shared [`FakeWorld`] records every call and checks that only one
 //! model is loaded at a time.
 
+mod captions;
 mod device;
 mod encoder;
 mod image;
@@ -17,6 +18,7 @@ mod text;
 mod voice;
 mod world;
 
+pub use captions::{FakeCaptions, block_caption};
 pub use device::FakeDeviceProbe;
 pub use encoder::{FakeEncoder, contact_sheet};
 pub use image::{FakeDepthModel, FakeImageModel};
@@ -51,6 +53,7 @@ pub fn fake_ports(world: &FakeWorld, options: FakeOptions) -> Ports {
         depth: Box::new(FakeDepthModel::new(world)),
         renderer: Box::new(FakeRenderer::new(world, options.stop_while_rendering)),
         encoder: Box::new(FakeEncoder::new(world)),
+        captions: Box::new(FakeCaptions::new(world)),
     }
 }
 

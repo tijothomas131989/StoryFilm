@@ -4,6 +4,7 @@
 
 pub mod job;
 pub mod media;
+pub mod picture_film;
 pub mod ports;
 pub mod prompts;
 pub mod queue;
@@ -11,8 +12,9 @@ pub mod stop;
 
 pub use job::{JobError, JobEvent, JobOutcome, run_job};
 pub use ports::{
-    ClipWriter, DepthModel, DeviceProbe, Encoder, ImageModel, LanguageModel, Model, PaintRequest,
-    PortError, Ports, ProjectStore, RenderRequest, Renderer, Role, TextExtractor, Voice,
+    CaptionPainter, ClipWriter, DepthModel, DeviceProbe, Encoder, ImageModel, LanguageModel, Model,
+    PaintRequest, PortError, Ports, PreviousShot, ProjectStore, RenderRequest, Renderer, Role,
+    TextExtractor, Voice,
 };
 pub use queue::JobQueue;
 pub use stop::StopSignal;
