@@ -68,6 +68,21 @@ It works even when the app's main engine cannot load at all.
 5. When it is done, open **Show shot script** under each director and look
    at the pictures. Tap **Copy results** and paste them to Claude.
 
+**Motion test (bottom of the Speed test tab)**
+
+Makes one 2-second moving clip (384×384, 16 frames) with AnimateDiff v2
+and Realistic Vision. Very slow on a phone: it can take hours.
+
+1. Choose **Fast (6 steps)** or **Reference (20)** (much
+   slower), and **Camera: zoom in** (a MotionLoRA) or **No camera move**.
+2. Read the list of files, sizes and licences, and how much will
+   download. Use Wi-Fi and plug in the charger.
+3. Tap **Make the clip**. The card shows each step's time, time left,
+   memory and heat. **Stop** ends it.
+4. Tap **Play** or **Share**, then **Copy results** and paste them to
+   Claude. If Android closed the app part way, the card says so next
+   time: that means the phone cannot make the clip.
+
 **Make a film tab**
 
 1. Tap **Add from gallery** and pick 3 to 6 pictures (or **Try with 3

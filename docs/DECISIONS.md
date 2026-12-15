@@ -510,3 +510,44 @@ height, so heads near the top were cut off.
   and a tiny picture-model file with stable-diffusion.cpp from the
   folder, checks a checksum, moves, downloads and deletes a file, then
   uninstalls the app and checks the files are still there.
+
+## D33. Motion test: one 2-second AnimateDiff clip (2026-12-15)
+
+The owner moved the motion test ahead of the director work.
+
+- Engine: stable-diffusion.cpp runs AnimateDiff only through its DGL
+  scripts, so `libsf_image.so` gained `sf_image_dgl_run` (runs a script,
+  with progress and Stop) and `sf_image_dgl_check` (checks a script
+  without loading models). The app writes the script
+  (`adapter-engines/src/motion.rs`).
+- Clip: 384×384, 16 frames, 8 frames a second (2 s), Realistic Vision 6
+  (q8), AnimateDiff v2 motion module. Two choices on the card:
+  Fast (LCM LoRA, 6 steps, one pass a step; the default) or Reference
+  (20 steps, guidance 7.5, two passes a step); zoom-in camera or none.
+- Camera: MotionLoRA zoom in (guoyww's v2 file, needs the v2 module).
+  stable-diffusion.cpp did not know MotionLoRA weight names; a small
+  patch (`native/patches/sd.cpp/0001-motionlora-names.patch`) maps them.
+  conrevo's safetensors copies use other names and do not load, so the
+  original .ckpt files are used (read as data, no code runs).
+- Decoder: TAESD (MIT, 10 MB). The model's own decoder took about 9 times
+  longer for nearly the same picture (measured: 133 s against 15 s for
+  one 768×448 picture). Direct convolution made it slower (214 s against
+  155 s), so it is off.
+- Measured on the build machine (4 cores), Fast with zoom in: loading
+  47 s, 87 s a step, decode 105 s, 675 s in all, memory peak 4.1 GB.
+  The phone ran Paint Full about 10 times slower than this machine, so on
+  the phone expect about 15 min a step and about 2 hours in all; Reference
+  about 10 hours. Memory 4.1 GB may be too much for Android on an 8 GB
+  phone: if Android closes the app, the card says so next time
+  ("did not finish… this phone cannot make the clip").
+- What the clip looked like here: real motion (palms and water move, the
+  camera pushes in), soft detail, and a faint stock-video watermark
+  fading in near the end. That is AnimateDiff v2's habit (it learned from
+  watermarked stock clips). Fast cannot use a negative prompt to fight it;
+  Reference can.
+- Directors added as model cards, not used yet: Qwen3.5 0.8B (533 MB,
+  Apache-2.0) and Gemma 3 1B (722 MB, Gemma Terms of Use). Gemma's file
+  comes from Hugging Face (unsloth), because downloads are Hugging Face
+  only. The other five MotionLoRAs (zoom out, pan, tilt) are one card,
+  for later.
+- The app is version 0.3.0 (versionCode 3), same signing key: it installs over 0.2.0 and keeps downloads and the model folder.
