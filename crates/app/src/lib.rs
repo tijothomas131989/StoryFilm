@@ -8,6 +8,8 @@ pub mod film;
 mod film_ui;
 pub mod models;
 mod models_ui;
+pub mod motion;
+mod motion_ui;
 pub mod platform;
 mod speed_ui;
 pub mod speedtest;

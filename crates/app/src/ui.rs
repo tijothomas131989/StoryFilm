@@ -49,5 +49,6 @@ pub fn setup(root: PathBuf) -> Result<MainWindow, slint::PlatformError> {
     crate::speed_ui::connect(&ui, &root);
     crate::film_ui::connect(&ui, &root, crate::platform::current());
     crate::models_ui::connect(&ui, &root, crate::platform::current());
+    crate::motion_ui::connect(&ui, &root, crate::platform::current());
     Ok(ui)
 }

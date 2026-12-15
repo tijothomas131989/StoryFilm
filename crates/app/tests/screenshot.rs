@@ -105,6 +105,27 @@ fn screens_draw_and_a_film_is_made() {
     );
     save("1-speed-test.png", &speed);
 
+    // The motion test card lists every file with its size and licence
+    // before anything starts.
+    let motion = ui.global::<storyfilm::Motion>();
+    motion.invoke_changed();
+    let files = motion.get_files_text().to_string();
+    for want in [
+        "animatediff_v2.safetensors",
+        "motionlora_zoom_in.ckpt",
+        "Apache-2.0",
+        "To download",
+    ] {
+        assert!(files.contains(want), "{want} in {files}");
+    }
+    motion.set_camera(1);
+    motion.invoke_changed();
+    assert!(
+        !motion.get_files_text().contains("zoom_in"),
+        "no camera move, no camera file"
+    );
+    assert!(!motion.get_running());
+
     // The Models page: the folder card and every model with its buttons.
     ui.set_page(2);
     let models_page = capture(&window);

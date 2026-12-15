@@ -5,9 +5,10 @@
 import { AboutSlint } from "std-widgets.slint";
 import { Film, FilmPage, ShotRow } from "film.slint";
 import { ModelItem, Models, ModelsPage } from "models.slint";
+import { Motion, MotionCard } from "motion.slint";
 import { AppButton, Bar, Body, Card, Hint, NavBar, Page, Theme, Title, TopBar } from "theme.slint";
 
-export { Film, ShotRow, ModelItem, Models }
+export { Film, ShotRow, ModelItem, Models, Motion }
 
 export struct ModelRow {
     id: string,
@@ -252,6 +253,8 @@ export component MainWindow inherits Window {
                     root.speed-reset-clicked();
                 }
             }
+
+            MotionCard { }
 
             HorizontalLayout {
                 alignment: center;
