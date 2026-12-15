@@ -46,6 +46,17 @@ void sf_image_free(sf_image* img);
 // Returns 0 when all worked, -1 otherwise (see err).
 int32_t sf_image_read_check(const char* path, const char* scratch_path, char* err, size_t err_len);
 
+// Runs a DGL script (stable-diffusion.cpp's Diffusion Graph Language; the
+// only way it runs AnimateDiff). settings are "key=value" lines for
+// sd_dgl_ctx_set (n_threads, enable_mmap, ...). Models are released after
+// their last use in the script. main() must return a dict whose "frames"
+// field is a U8 video [3, width, height, frames]; the frames are copied into
+// rgb one after another (each width*height*3 bytes, rows top to bottom).
+// Returns 0 on success, 1 when cancelled, -1 on error (see err).
+int32_t sf_image_dgl_run(const char* script, const char* settings, uint8_t* rgb, size_t rgb_cap, int32_t* width,
+                         int32_t* height, int32_t* frames, sf_image_progress_cb cb, void* user, char* err,
+                         size_t err_len);
+
 // How "/proc/self/fd/N" paths were opened (see native/common/sf_fd_path.c):
 // read through the open file because Android refused to open them again,
 // or opened again directly.

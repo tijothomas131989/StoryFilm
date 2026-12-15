@@ -25,3 +25,18 @@ fetch sd.cpp "$SD_REPO" "$SD_COMMIT"
 # sd.cpp needs only its patched ggml submodule (not webp, webm, cutlass, web UI).
 git -C "$DEST/sd.cpp" submodule update -q --init --depth 1 ggml
 echo "sd.cpp ggml: $(git -C "$DEST/sd.cpp/ggml" rev-parse HEAD)"
+
+# Our small fixes to the engines (native/patches/<engine>/*.patch), each
+# explained in its file. Skipped when already applied.
+for dir in native/patches/*/; do
+  engine=$(basename "$dir")
+  for p in "$dir"*.patch; do
+    [ -e "$p" ] || continue
+    if git -C "$DEST/$engine" apply --reverse --check "$PWD/$p" 2>/dev/null; then
+      echo "$engine: $(basename "$p") already applied"
+    else
+      git -C "$DEST/$engine" apply "$PWD/$p"
+      echo "$engine: applied $(basename "$p")"
+    fi
+  done
+done

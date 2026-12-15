@@ -13,7 +13,7 @@ use crate::{EngineError, FdCounts, IMAGE_LIBRARY, Result};
 
 type VersionFn = unsafe extern "C" fn() -> *const c_char;
 type CreateFn = unsafe extern "C" fn(*const c_char, *mut c_char, usize) -> *mut c_void;
-type ProgressCb = unsafe extern "C" fn(i32, i32, i32, *mut c_void) -> bool;
+pub(crate) type ProgressCb = unsafe extern "C" fn(i32, i32, i32, *mut c_void) -> bool;
 type GenerateFn = unsafe extern "C" fn(
     *mut c_void,
     *const c_char,
@@ -126,11 +126,16 @@ pub enum ImageStage {
     Other,
 }
 
-struct Progress<'a> {
-    on_progress: &'a mut dyn FnMut(ImageStage, u32, u32) -> bool,
+pub(crate) struct Progress<'a> {
+    pub(crate) on_progress: &'a mut dyn FnMut(ImageStage, u32, u32) -> bool,
 }
 
-unsafe extern "C" fn report_progress(stage: i32, done: i32, total: i32, user: *mut c_void) -> bool {
+pub(crate) unsafe extern "C" fn report_progress(
+    stage: i32,
+    done: i32,
+    total: i32,
+    user: *mut c_void,
+) -> bool {
     catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: `user` is the `Progress` passed to sf_image_generate,
         // alive for the whole call. sf_image makes the calls one at a time.

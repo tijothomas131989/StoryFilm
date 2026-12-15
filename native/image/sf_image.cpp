@@ -262,6 +262,114 @@ extern "C" void sf_image_free(sf_image* img) {
     delete img;
 }
 
+namespace {
+
+struct DglBridge {
+    sd_dgl_ctx_t* ctx;
+    sf_image_progress_cb cb;
+    void* user;
+    std::mutex mutex;
+};
+
+void on_dgl_progress(const sd_generation_progress_t* p, void* data) {
+    auto* b = static_cast<DglBridge*>(data);
+    if (!b || !b->cb || !p || !p->stage) return;
+    const int32_t stage = strcmp(p->stage, "sampling") == 0  ? SF_IMAGE_SAMPLING
+                          : strcmp(p->stage, "loading") == 0 ? SF_IMAGE_LOADING
+                                                             : SF_IMAGE_OTHER;
+    std::lock_guard<std::mutex> lock(b->mutex);
+    if (!b->cb(stage, (int32_t) p->completed, (int32_t) p->total, b->user)) {
+        sd_dgl_ctx_cancel(b->ctx);
+    }
+}
+
+// Applies "key=value" lines to a DGL context.
+bool apply_dgl_settings(sd_dgl_ctx_t* ctx, const char* text, char* err, size_t err_len) {
+    if (!text) return true;
+    std::string all(text);
+    size_t start = 0;
+    while (start <= all.size()) {
+        size_t end = all.find('\n', start);
+        if (end == std::string::npos) end = all.size();
+        std::string line = all.substr(start, end - start);
+        start = end + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty()) continue;
+        const size_t eq = line.find('=');
+        if (eq == std::string::npos || eq == 0) {
+            set_err(err, err_len, "bad setting line: %s", line.c_str());
+            return false;
+        }
+        const std::string key = line.substr(0, eq);
+        if (!sd_dgl_ctx_set(ctx, key.c_str(), line.c_str() + eq + 1)) {
+            set_err(err, err_len, "setting %s: %s", key.c_str(), last_error());
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+extern "C" int32_t sf_image_dgl_run(const char* script, const char* settings, uint8_t* rgb, size_t rgb_cap,
+                                    int32_t* width, int32_t* height, int32_t* frames, sf_image_progress_cb cb,
+                                    void* user, char* err, size_t err_len) {
+    if (!script || !rgb || !width || !height || !frames) {
+        set_err(err, err_len, "bad arguments");
+        return -1;
+    }
+    init_once();
+    clear_log_error();
+    sd_dgl_ctx_t* ctx = sd_dgl_ctx_create_once();
+    if (!ctx) {
+        set_err(err, err_len, "could not set up DGL: %s", last_error());
+        return -1;
+    }
+    if (!apply_dgl_settings(ctx, settings, err, err_len)) {
+        sd_dgl_ctx_free(ctx);
+        return -1;
+    }
+    DglBridge bridge;
+    bridge.ctx = ctx;
+    bridge.cb = cb;
+    bridge.user = user;
+    sd_progress_options_t popt{};
+    popt.console_progress = false;
+    sd_dgl_ctx_set_progress_callback(ctx, on_dgl_progress, &bridge, &popt);
+
+    sd_dgl_result_t* result = nullptr;
+    const sd_status_t st = sd_dgl_run(ctx, script, nullptr, 0, &result);
+    int32_t rc = -1;
+    if (st == SD_STATUS_CANCELLED) {
+        rc = 1;
+    } else if (st != SD_STATUS_OK || !result) {
+        set_err(err, err_len, "%s", last_error());
+    } else {
+        const sd_dgl_value_t* field = sd_dgl_value_field(sd_dgl_result_root(result), "frames");
+        const sd_tensor_t* t = field ? sd_dgl_value_tensor(field) : nullptr;
+        if (!t || sd_tensor_type(t) != SD_TENSOR_U8 || sd_tensor_rank(t) != 4 || sd_tensor_dim(t, 0) != 3) {
+            set_err(err, err_len, "the script did not return frames as a U8 video");
+        } else {
+            const int64_t w = sd_tensor_dim(t, 1), h = sd_tensor_dim(t, 2), f = sd_tensor_dim(t, 3);
+            const size_t bytes = (size_t) (w * h * 3 * f);
+            if (w < 1 || h < 1 || f < 1 || bytes > rgb_cap || sd_tensor_byte_size(t) < bytes) {
+                set_err(err, err_len, "video %lldx%lld, %lld frames, does not fit", (long long) w, (long long) h,
+                        (long long) f);
+            } else {
+                memcpy(rgb, sd_tensor_data(t), bytes);
+                *width = (int32_t) w;
+                *height = (int32_t) h;
+                *frames = (int32_t) f;
+                rc = 0;
+            }
+        }
+    }
+    sd_dgl_result_free(result);
+    sd_dgl_ctx_set_progress_callback(ctx, nullptr, nullptr, nullptr);
+    sd_dgl_ctx_free(ctx);
+    return rc;
+}
+
 extern "C" int32_t sf_image_fd_fallbacks(void) { return sf_fd_path_fallbacks(); }
 extern "C" int32_t sf_image_fd_reopened(void) { return sf_fd_path_reopened(); }
 

@@ -12,6 +12,7 @@ pub mod director;
 mod ffi;
 pub mod image;
 pub mod llm;
+pub mod motion;
 pub mod painter;
 
 pub use director::{DirectorProgress, LlmLanguageModel};

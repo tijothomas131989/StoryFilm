@@ -1,0 +1,23 @@
+diff --git a/src/name_conversion.cpp b/src/name_conversion.cpp
+index c02f757..52a258e 100644
+--- a/src/name_conversion.cpp
++++ b/src/name_conversion.cpp
+@@ -1820,6 +1820,18 @@ std::string convert_tensor_name(std::string name, SDVersion version) {
+             name.replace(pos, strlen(".processor"), "");
+         }
+ 
++        // AnimateDiff MotionLoRA (guoyww v2_lora_*.ckpt): diffusers names of the
++        // motion module's attention layers. The module's own weights are loaded
++        // under model.diffusion_model.motion_module. (dgl/models/component_sources.cpp).
++        if ((starts_with(name, "down_blocks.") || starts_with(name, "up_blocks.") || starts_with(name, "mid_block.")) &&
++            contains(name, ".motion_modules.")) {
++            size_t out = name.find(".to_out.weight.");
++            if (out != std::string::npos) {
++                name.replace(out, strlen(".to_out.weight."), ".to_out.0.weight.");
++            }
++            return "lora.model.diffusion_model.motion_module." + name;
++        }
++
+         std::vector<std::string> dit_prefix_vec = {
+             "transformer_blocks",
+             "single_transformer_blocks",
