@@ -45,9 +45,16 @@ h = json.dumps(header, separators=(",", ":"))
 h += " " * (-len(h) % 8)
 open(sys.argv[1], "wb").write(struct.pack("<Q", len(h)) + h.encode() + data)
 PY
-  adb shell "mkdir -p '$DIR'"
-  adb push "$TMP/stories260K.gguf" "$DIR/stories260K.gguf"
-  adb push "$TMP/tiny.safetensors" "$DIR/tiny.safetensors"
+  # Shared storage can refuse files for a while after boot ("Operation
+  # not permitted"); wait until it takes one.
+  local i
+  for i in $(seq 1 60); do
+    adb shell "mkdir -p '$DIR' && touch '$DIR/.ready' && rm '$DIR/.ready'" 2>/dev/null && break
+    sleep 2
+  done
+  adb push "$TMP/stories260K.gguf" "$DIR/stories260K.gguf" \
+    && adb push "$TMP/tiny.safetensors" "$DIR/tiny.safetensors" \
+    || { fail "could not copy the test models into $DIR"; return; }
   adb shell "ls -l '$DIR'"
 
   adb install -r "$APK" || { fail "install failed"; return; }
