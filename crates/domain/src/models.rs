@@ -68,8 +68,11 @@ impl ModelFile {
 pub enum ChatFormat {
     /// Gemma 4: `<|turn>user … <turn|>`. Thinking is off by default.
     Gemma4,
-    /// Qwen3: ChatML, with an empty thinking block so it answers at once.
+    /// Qwen3 and Qwen3.5: ChatML, with an empty thinking block so it
+    /// answers at once.
     Qwen3,
+    /// Gemma 3: `<start_of_turn>user … <end_of_turn>`.
+    Gemma3,
 }
 
 impl ChatFormat {
@@ -80,6 +83,9 @@ impl ChatFormat {
             ChatFormat::Qwen3 => format!(
                 "<|im_start|>user\n{user}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
             ),
+            ChatFormat::Gemma3 => {
+                format!("<start_of_turn>user\n{user}<end_of_turn>\n<start_of_turn>model\n")
+            }
         }
     }
 }
@@ -109,6 +115,11 @@ pub enum CandidateKind {
         format: ChatFormat,
     },
     Picture(PictureSetup),
+    /// Files for moving pictures (AnimateDiff): used by the motion test, not
+    /// by the speed test.
+    Motion {
+        files: &'static [&'static str],
+    },
 }
 
 /// A model to try in the speed test.
@@ -136,7 +147,13 @@ impl Candidate {
                 .into_iter()
                 .flatten()
                 .collect(),
+            CandidateKind::Motion { files } => files.to_vec(),
         }
+    }
+
+    /// Directors and picture models are timed by the speed test.
+    pub fn in_speed_test(&self) -> bool {
+        !matches!(self.kind, CandidateKind::Motion { .. })
     }
 }
 
@@ -220,6 +237,91 @@ pub static FILES: &[ModelFile] = &[
         sha256: "8f90d840e075ff588a58e22c6586e2ae9a6f7922996ee6649a7f01072333afe4",
         licence: "OpenRAIL++",
     },
+    ModelFile {
+        id: "qwen35_08b_q4km",
+        repo: "unsloth/Qwen3.5-0.8B-GGUF",
+        revision: "6ab461498e2023f6e3c1baea90a8f0fe38ab64d0",
+        path: "Qwen3.5-0.8B-Q4_K_M.gguf",
+        bytes: 532_517_120,
+        sha256: "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
+        licence: "Apache-2.0",
+    },
+    ModelFile {
+        id: "gemma3_1b_q4_0",
+        repo: "unsloth/gemma-3-1b-it-GGUF",
+        revision: "f0b45be0aac41bd6a100a4b5734cad5f67255bfb",
+        path: "gemma-3-1b-it-Q4_0.gguf",
+        bytes: 721_918_496,
+        sha256: "27ee88e03be02e9ba73def9a819d570d8ad73716e50769e87f374ae394b0276e",
+        // Google's own terms, not an open-source licence: commercial use is
+        // allowed, with Google's prohibited-use policy passed on to users.
+        licence: "Gemma Terms of Use",
+    },
+    ModelFile {
+        id: "animatediff_v2",
+        repo: "conrevo/AnimateDiff-A1111",
+        revision: "aa4a0ef5bd366a0ec898e7a64b6fc0f612e37444",
+        path: "motion_module/mm_sd15_v2.safetensors",
+        bytes: 908_929_664,
+        sha256: "d3976a7dcd11d4f5202d5360c6f1996fc669d6114c530afb3dca4769cc6dd2b2",
+        // guoyww/animatediff mm_sd_v15_v2 (Apache-2.0), as half-size
+        // safetensors. The original is a 1.8 GB pickle file.
+        licence: "Apache-2.0",
+    },
+    ModelFile {
+        id: "motionlora_zoom_in",
+        repo: "guoyww/animatediff",
+        revision: "fdfe36afa161e51b3e9c24022b0e368d59e7345e",
+        path: "v2_lora_ZoomIn.ckpt",
+        bytes: 77_474_499,
+        sha256: "70ce8b9057b173b9249c48aca5d66c8aa1d8aaa040fda394e50e37f3e278195e",
+        licence: "Apache-2.0",
+    },
+    ModelFile {
+        id: "motionlora_zoom_out",
+        repo: "guoyww/animatediff",
+        revision: "fdfe36afa161e51b3e9c24022b0e368d59e7345e",
+        path: "v2_lora_ZoomOut.ckpt",
+        bytes: 77_474_499,
+        sha256: "4172fb2d36410ef638ae0e29d604b66c11ee44b94db9c7cc5ee34d7f865c55d9",
+        licence: "Apache-2.0",
+    },
+    ModelFile {
+        id: "motionlora_pan_left",
+        repo: "guoyww/animatediff",
+        revision: "fdfe36afa161e51b3e9c24022b0e368d59e7345e",
+        path: "v2_lora_PanLeft.ckpt",
+        bytes: 77_474_499,
+        sha256: "ed79025f8bea018c8925f43b6304a27e462335b6ec5e6f8a222c2726153844b3",
+        licence: "Apache-2.0",
+    },
+    ModelFile {
+        id: "motionlora_pan_right",
+        repo: "guoyww/animatediff",
+        revision: "fdfe36afa161e51b3e9c24022b0e368d59e7345e",
+        path: "v2_lora_PanRight.ckpt",
+        bytes: 77_474_499,
+        sha256: "f4eb9154623c628c76dbd83109f125617c985490fec36ddca5464eb61ac7f6d5",
+        licence: "Apache-2.0",
+    },
+    ModelFile {
+        id: "motionlora_tilt_up",
+        repo: "guoyww/animatediff",
+        revision: "fdfe36afa161e51b3e9c24022b0e368d59e7345e",
+        path: "v2_lora_TiltUp.ckpt",
+        bytes: 77_474_499,
+        sha256: "c0ee2f181fc69d7fe26e013ad5cfea11f25cb9f5e8fded3c9942b61803cd6c3d",
+        licence: "Apache-2.0",
+    },
+    ModelFile {
+        id: "motionlora_tilt_down",
+        repo: "guoyww/animatediff",
+        revision: "fdfe36afa161e51b3e9c24022b0e368d59e7345e",
+        path: "v2_lora_TiltDown.ckpt",
+        bytes: 77_474_499,
+        sha256: "09e4d5448aba4ea51b3bcd4b5d2b058ed4b47bb72d94d8c05a3ccce3368db6d9",
+        licence: "Apache-2.0",
+    },
 ];
 
 pub static CANDIDATES: &[Candidate] = &[
@@ -296,6 +398,59 @@ pub static CANDIDATES: &[Candidate] = &[
         }),
         default_on: false,
         note: "Alibaba, 2025. Very realistic but large (6B). Apache-2.0.",
+    },
+    Candidate {
+        id: "qwen35_08b",
+        name: "Qwen3.5 0.8B (director)",
+        kind: CandidateKind::Director {
+            file: "qwen35_08b_q4km",
+            format: ChatFormat::Qwen3,
+        },
+        default_on: false,
+        note: "Alibaba, 2026. Small: reads the story; code rules do the directing. Apache-2.0.",
+    },
+    Candidate {
+        id: "gemma3_1b",
+        name: "Gemma 3 1B (director)",
+        kind: CandidateKind::Director {
+            file: "gemma3_1b_q4_0",
+            format: ChatFormat::Gemma3,
+        },
+        default_on: false,
+        note: "Google, 2025. The alternative; its Malayalam may be weak. Gemma Terms of Use (not open source; commercial use allowed).",
+    },
+    Candidate {
+        id: "animatediff_v2",
+        name: "AnimateDiff v2 (motion)",
+        kind: CandidateKind::Motion {
+            files: &["animatediff_v2"],
+        },
+        default_on: false,
+        note: "Moves Realistic Vision pictures: 16 frames at 384x384. Needed by MotionLoRA. Apache-2.0.",
+    },
+    Candidate {
+        id: "motionlora_zoom_in",
+        name: "MotionLoRA zoom in (camera)",
+        kind: CandidateKind::Motion {
+            files: &["motionlora_zoom_in"],
+        },
+        default_on: false,
+        note: "A camera move for AnimateDiff v2 (not a director). The motion test uses it. Apache-2.0.",
+    },
+    Candidate {
+        id: "motionlora_more",
+        name: "MotionLoRA pan, tilt, zoom out (camera)",
+        kind: CandidateKind::Motion {
+            files: &[
+                "motionlora_zoom_out",
+                "motionlora_pan_left",
+                "motionlora_pan_right",
+                "motionlora_tilt_up",
+                "motionlora_tilt_down",
+            ],
+        },
+        default_on: false,
+        note: "Five more camera moves, 77 MB each. Need AnimateDiff v2. Apache-2.0.",
     },
 ];
 

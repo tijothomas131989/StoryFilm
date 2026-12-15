@@ -102,6 +102,12 @@ fn opened_words(
 /// model paints a tiny test picture so every weight is in memory).
 pub fn load(ctx: &Ctx, candidate: &'static str) -> Result<String, String> {
     let c = models::candidate(candidate).ok_or("unknown model")?;
+    if !c.in_speed_test() {
+        return Ok(format!(
+            "{} loads with the motion test (Make a film), together with Realistic Vision.",
+            c.name
+        ));
+    }
     if let Some(old) = unload() {
         log::info!("freed {old} to load {candidate}");
     }
@@ -169,6 +175,7 @@ pub fn load(ctx: &Ctx, candidate: &'static str) -> Result<String, String> {
             let counts = m.fd_counts();
             (Loaded::Director(Box::new(m)), vec![f], counts)
         }
+        CandidateKind::Motion { .. } => unreachable!("checked above"),
     };
     let secs = started.elapsed().as_secs_f64();
     let words = format!("loaded in {secs:.0} s; {}", opened_words(counts, &files));

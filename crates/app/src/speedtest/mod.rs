@@ -254,6 +254,8 @@ pub fn run(
                 )
                 .map(|p| put_picture(&mut r, p))
             }
+            // Not in the test order (see `in_speed_test`).
+            CandidateKind::Motion { .. } => Some(()),
         };
         r.current = None;
         save(&r)?;
@@ -293,7 +295,7 @@ fn weight(c: &Candidate) -> u64 {
 pub fn test_order(selected: &[&str], r: &Results) -> Vec<&'static Candidate> {
     let mut todo: Vec<&'static Candidate> = models::CANDIDATES
         .iter()
-        .filter(|c| selected.contains(&c.id))
+        .filter(|c| selected.contains(&c.id) && c.in_speed_test())
         .filter(|c| !r.has_director(c.id) && !r.has_picture(c.id))
         .collect();
     todo.sort_by_key(|c| (!c.is_director(), weight(c)));

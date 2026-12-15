@@ -100,8 +100,8 @@ fn screens_draw_and_a_film_is_made() {
     assert_ne!(speed.rgb, empty.rgb, "tabs switch pages");
     assert_eq!(
         ui.get_models().row_count(),
-        5,
-        "every candidate model is listed"
+        7,
+        "every director and picture model is listed"
     );
     save("1-speed-test.png", &speed);
 
@@ -109,7 +109,11 @@ fn screens_draw_and_a_film_is_made() {
     ui.set_page(2);
     let models_page = capture(&window);
     let m = ui.global::<storyfilm::Models>();
-    assert_eq!(m.get_items().row_count(), 5, "every model is listed");
+    assert_eq!(
+        m.get_items().row_count(),
+        10,
+        "every model is listed, motion files too"
+    );
     assert!(!m.get_folder_picked());
     assert!(m.get_folder_text().contains("Pick a folder"));
     assert_ne!(models_page.rgb, speed.rgb, "the Models tab shows its page");
